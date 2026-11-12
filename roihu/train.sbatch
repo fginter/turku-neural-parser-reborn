@@ -1,12 +1,12 @@
 #!/bin/bash
 #SBATCH --job-name=udmono
-#SBATCH --account=project_2000539
+#SBATCH --account=project_2002820
 #SBATCH --partition=gpumedium
 #SBATCH --gres=gpu:gh200:1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
-#SBATCH --time=08:00:00
-#SBATCH --array=1-3
+#SBATCH --time=01:15:00
+#SBATCH --array=1
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=logs/%x_%A_%a.out
 # Usage (after roihu/setup.sh; logs/ must exist):  sbatch roihu/train.sbatch
