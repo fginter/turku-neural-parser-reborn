@@ -93,6 +93,7 @@ def main(argv=None):
         print(s, flush=True)
         print(s, file=log, flush=True)
 
+    p("args " + " ".join(f"{k}={v}" for k, v in vars(a).items()))
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(a.encoder)
     aligner = Aligner(tok)

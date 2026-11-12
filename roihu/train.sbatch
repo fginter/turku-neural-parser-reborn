@@ -21,6 +21,8 @@ read -r TB CODE < <(sed -n "${SLURM_ARRAY_TASK_ID}p" roihu/treebanks.txt)
 D=$BASE/data/$TB
 OUT=$BASE/runs/$(basename $ENCODER)/$CODE
 mkdir -p $OUT
+echo "=== treebank=$TB code=$CODE encoder=$ENCODER job=${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID} node=$(hostname) start=$(date '+%F %T')"
+echo "=== out=$OUT extra_args=$*"
 nvidia-smi --query-gpu=name,memory.total --format=csv
 python -m udmono.train --encoder $ENCODER \
   --train $D/$CODE-ud-train.conllu --dev $D/$CODE-ud-dev.conllu --test $D/$CODE-ud-test.conllu \
