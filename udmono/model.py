@@ -208,8 +208,8 @@ class UDModel(nn.Module):
         T = tv.size(1)
         mexs = [Example(self.task_mwt, [], it.tok_forms[t], it.mwt_target[t], b * T + t)
                 for b, it in enumerate(items) for t in range(len(it.tok_forms)) if it.mwt[t]]
-        if mexs:
-            losses["mwt_exp"] = self.dec.loss(mexs, flat_tv)
+        if mexs:  # normalized per token, not per MWT: rare MWTs (fi_tdt) must not dominate the batch
+            losses["mwt_exp"] = self.dec.loss(mexs, flat_tv, reduce="sum") / sum(len(it.tok_forms) for it in items)
         return losses
 
     # ---- prediction ----------------------------------------------------------------------

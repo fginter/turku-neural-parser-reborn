@@ -128,13 +128,15 @@ def main(argv=None):
 
     best, best_step, step, epoch, bad_steps = -1.0, 0, 0, 0, 0
     t0 = time.time()
-    run = {}
+    run, gmax = {}, 0.0
     while step < max_steps:
         for idx in batches(items, a.batch_size, shuffle=True, seed=a.seed + epoch):
             if step >= max_steps:
                 break
             model.train()
             lex = random.sample(lexicon, min(a.lexicon_batch, len(lexicon))) if lexicon else ()
+            rng = {"py": random.getstate(), "torch": torch.get_rng_state(),
+                   "cuda": torch.cuda.get_rng_state() if dev.type == "cuda" else None}
             with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
                 losses = model.loss([items[i] for i in idx], aligner, lex)
             loss = sum(losses.values())
@@ -146,13 +148,34 @@ def main(argv=None):
                     sys.exit("too many non-finite losses, aborting")
                 continue
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            gn = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            if not torch.isfinite(gn):
+                # finite loss but inf/nan grads: clipping would scale every grad by nan and poison all weights
+                bad_steps += 1
+                badp = [n for n, q in model.named_parameters() if q.grad is not None and not torch.isfinite(q.grad).all()]
+                badp.sort(key=lambda n: n.startswith("encoder."))  # heads first: nan flows backward from there
+                p(f"step {step}: non-finite grad norm, skipping ({bad_steps}) "
+                  + " ".join(f"{k}={v.item():.3f}" for k, v in losses.items())
+                  + f" n_bad_params={len(badp)} first={badp[:8]}")
+                if bad_steps == 1:
+                    trainable = {n for n, q in model.named_parameters() if q.requires_grad}
+                    torch.save({"step": step, "idx": idx, "lex": lex, "rng": rng,
+                                "params": {k: v.detach().cpu() for k, v in model.state_dict().items()
+                                           if k in trainable or not k.startswith("encoder.")}},
+                               os.path.join(a.out, "nan_dump.pt"))
+                opt.zero_grad(set_to_none=True)
+                if bad_steps > 50:
+                    sys.exit("too many non-finite steps, aborting")
+                continue
+            gmax = max(gmax, gn.item())
             opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
             step += 1
             for k, v in losses.items():
                 run[k] = 0.98 * run.get(k, v.item()) + 0.02 * v.item()
             if step % 50 == 0:
-                p(f"step {step} " + " ".join(f"{k}={v:.3f}" for k, v in run.items()) + f" {time.time() - t0:.0f}s")
+                p(f"step {step} " + " ".join(f"{k}={v:.3f}" for k, v in run.items())
+                  + f" gmax={gmax:.1f} {time.time() - t0:.0f}s")
+                gmax = 0.0
             if step % eval_every == 0 or step == max_steps:
                 pred = os.path.join(a.out, "dev.pred.conllu")
                 predict_file(model, aligner, dev_path, pred)

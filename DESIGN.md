@@ -56,3 +56,17 @@
 
 ## Findings
 (append here: tokenizer quirks, throughput, failure modes)
+- 2026-11-12, mmBERT-base LoRA on fi_tdt: one run died at step 2087 because a finite loss came with an inf/nan
+  gradient. clip_grad_norm_ then scaled every grad by nan, and AdamW wrote NaN into all weights. train.py now
+  skips steps whose grad norm is non-finite and writes `nan_dump.pt` (batch, RNG state, weights) for a replay.
+  An identical rerun did not hit it, so it is intermittent. Pre-clip grad norm is 40–300 early in training and
+  ~1–8 late. Throughput on GH200: ~0.26 s/step at batch 32; a fi_tdt run is ~45 min including evals.
+- fi_tdt has only 199 MWTs in train (mostly ettei-type), so a batch has 0–2. `mwt_exp` was averaged per MWT
+  example, which broke the "normalized per word" rule and made one rare word as heavy as the whole parser loss.
+  It is now summed over examples and divided by the batch's token count.
+- Tokenizer alignment on fi_tdt (all splits, `tests/check_alignment.py`): mmBERT-base 2.31 subwords/token, max 592
+  per sentence (so it is chunked at max_len 512). XLM-R-large 1.83 subwords/token, max 443. Neither has UD tokens
+  without a subword. About 1% of tokens (0.8% mmBERT, 1.3% XLM-R) share a subword with a neighbour, almost all
+  punctuation clusters like `."` and `..?`, and these tokens get identical vectors.
+- Stage-1 fi_tdt test (gold tok/sents, job 3035121): LAS 92.79 MLAS 87.51 BLEX 88.23 Lemmas 96.72, which beats
+  Trankit-base (91.94/86.55/86.00/95.39) and is below Trankit-large (93.77/88.97/88.02/95.59), except on lemmas/BLEX.

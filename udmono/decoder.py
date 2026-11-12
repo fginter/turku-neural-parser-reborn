@@ -128,8 +128,8 @@ class CharDecoder(nn.Module):
         P.scatter_add_(1, b["ext_low"], g[:, 2:3] * catt)
         return P, state, ctx
 
-    def loss(self, exs, cond):
-        """Mean (over examples) of summed char NLL."""
+    def loss(self, exs, cond, reduce="mean"):
+        """Mean (or sum, reduce="sum") over examples of summed char NLL."""
         if not exs:
             return None
         dev = self.null_cond.device
@@ -143,7 +143,7 @@ class CharDecoder(nn.Module):
                 y = b["tgt_out"][:, t]
                 lp = torch.log(P.gather(1, y.unsqueeze(1)).squeeze(1) + 1e-12)
                 nll = nll - lp * (y != PAD)
-        return nll.mean()
+        return nll.sum() if reduce == "sum" else nll.mean()
 
     @torch.no_grad()
     def generate(self, exs, cond, max_extra=20, chunk=2048):
