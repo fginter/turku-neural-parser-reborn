@@ -7,11 +7,12 @@
 #SBATCH --mem=64G
 #SBATCH --time=08:00:00
 #SBATCH --array=1-3
+#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=logs/%x_%A_%a.out
-# Usage (from the udmono code dir, after roihu/setup.sh):  mkdir -p logs && sbatch roihu/train.sbatch
+# Usage (after roihu/setup.sh; logs/ must exist):  sbatch roihu/train.sbatch
 # Extra args are passed to udmono.train, e.g.  sbatch roihu/train.sbatch --lora-r 0
 set -euo pipefail
-BASE=${BASE:-/scratch/project_2000539/filip/udmono}
+BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}
 ENCODER=${ENCODER:-jhu-clsp/mmBERT-base}
 module load python-pytorch
 source $BASE/venv/bin/activate

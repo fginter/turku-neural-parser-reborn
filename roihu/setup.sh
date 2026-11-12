@@ -1,7 +1,7 @@
 #!/bin/bash
 # One-time setup on a Roihu login node: venv on top of the python-pytorch module + UD 2.5 data.
 set -euo pipefail
-BASE=${BASE:-/scratch/project_2000539/filip/udmono}
+BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}
 mkdir -p $BASE/data
 module load python-pytorch
 python -m venv --system-site-packages $BASE/venv

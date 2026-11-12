@@ -31,12 +31,19 @@ Read DESIGN.md before changing architecture; the decisions there are settled unl
   `train.py` / `predict.py` CLIs · `roihu/` Slurm scripts · `tests/`.
 
 ## Running on Roihu (CSC)
-- Code under `/scratch/project_2000539/filip/udmono`; venv `$BASE/venv` built on `module load python-pytorch` (see `roihu/setup.sh`).
+- `BASE=/scratch/project_2000539/filip/tnpp-reborn`; code in `$BASE/turku-neural-parser-reborn`;
+  venv `$BASE/venv` built on `module load python-pytorch` (see `roihu/setup.sh`). Both scripts default to this `BASE`.
+- Claude runs inside CSC's `roihu-agent-env` Apptainer container with `$BASE` bind-mounted at the same host path,
+  so paths match inside and outside. In the container, modules/the venv may not work; do venv/pip setup from a normal shell.
+- Slurm is not available from the container shell. From Claude, use only the slurm MCP tools: `launch_job`
+  (sbatch with only a script path: no extra args, no env overrides, no cwd control), `my_jobs`, `job_history`,
+  `batch_script`, `cancel_job`, `sinfo`. Anything else (`scontrol`, `srun`, interactive jobs): ask the user.
 - GPU jobs: `--partition=gpumedium --gres=gpu:gh200:1` (GH200 = aarch64). CPU: `--partition=medium`.
   CPU and GPU jobs are submitted from different login nodes, with no dependencies between them.
 - Compute nodes have internet access (HF downloads at runtime are fine); `HF_HOME=$BASE/hf_cache`.
 - Queue limit is about 200 jobs, so don't throttle arrays needlessly.
-- Train: `sbatch roihu/train.sbatch [extra train args]`; logs in `logs/`, runs in `$BASE/runs/<encoder>/<tb>/`.
+- Train: `sbatch roihu/train.sbatch [extra train args]` from a shell, or `launch_job` from Claude (no extra
+  args possible). `train.sbatch` sets `--chdir` to the code dir; logs in `logs/`, runs in `$BASE/runs/<encoder>/<tb>/`.
 - Never run training or heavy evaluation on a login node; use Slurm. Quick CPU tests are fine.
 
 ## Owner preferences
