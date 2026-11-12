@@ -1,0 +1,181 @@
+"""Train: python -m udmono.train --encoder jhu-clsp/mmBERT-base --train X --dev Y [--test Z] --out DIR"""
+import argparse
+import io
+import json
+import math
+import os
+import random
+import sys
+import time
+
+import numpy as np
+import torch
+
+from . import conll18_ud_eval as ude
+from .conllu import read_conllu, write_conllu
+from .data import Aligner, Vocabs, batches, load_items, read_lexicon, save_json, load_json, featurize
+from .model import UDModel
+
+METRICS = ["Tokens", "Words", "UPOS", "XPOS", "UFeats", "AllTags", "Lemmas", "UAS", "LAS", "CLAS", "MLAS", "BLEX"]
+
+
+def evaluate_files(gold_path, sys_path):
+    g = ude.load_conllu_file(gold_path)
+    s = ude.load_conllu_file(sys_path)
+    r = ude.evaluate(g, s)
+    return {m: 100 * r[m].f1 for m in METRICS}
+
+
+def predict_file(model, aligner, inp, outp, batch_size=64):
+    model.eval()
+    sents = read_conllu(inp)
+    items = [featurize(s, aligner, model.vocabs, gold=False) for s in sents]
+    pred = [None] * len(items)
+    dev = model.device
+    with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+        for idx in batches(items, batch_size, shuffle=False):
+            for i, p in zip(idx, model.predict([items[i] for i in idx], aligner)):
+                pred[i] = p
+    write_conllu(pred, outp)
+
+
+def save_model(model, out):
+    os.makedirs(out, exist_ok=True)
+    trainable = {n for n, p in model.named_parameters() if p.requires_grad}
+    sd = {k: v.detach().cpu() for k, v in model.state_dict().items()
+          if k in trainable or not k.startswith("encoder.")}
+    torch.save(sd, os.path.join(out, "model.pt"))
+    save_json(model.cfg, os.path.join(out, "config.json"))
+    save_json(model.vocabs.to_json(), os.path.join(out, "vocabs.json"))
+
+
+def load_model(path, device):
+    from transformers import AutoTokenizer
+    cfg = load_json(os.path.join(path, "config.json"))
+    vocabs = Vocabs.from_json(load_json(os.path.join(path, "vocabs.json")))
+    model = UDModel(cfg, vocabs)
+    sd = torch.load(os.path.join(path, "model.pt"), map_location="cpu")
+    missing, unexpected = model.load_state_dict(sd, strict=False)
+    bad = [k for k in missing if not k.startswith("encoder.")]
+    assert not bad and not unexpected, (bad, unexpected)
+    model.to(device).eval()
+    aligner = Aligner(AutoTokenizer.from_pretrained(cfg["encoder"]), cfg.get("max_sub_per_token", 16))
+    return model, aligner
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--encoder", required=True)
+    ap.add_argument("--train", required=True)
+    ap.add_argument("--dev", required=True)
+    ap.add_argument("--test")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--lexicon", help="TSV form/lemma/upos/feats for extra lemmatizer training")
+    ap.add_argument("--lexicon-batch", type=int, default=256)
+    ap.add_argument("--lora-r", type=int, default=32, help="0 = full fine-tuning")
+    ap.add_argument("--lr-enc", type=float, default=None)
+    ap.add_argument("--lr-heads", type=float, default=1e-3)
+    ap.add_argument("--batch-size", type=int, default=32)
+    ap.add_argument("--max-steps", type=int, default=0, help="0 = auto: 25*sqrt(train words), clipped to [2000, 20000]")
+    ap.add_argument("--eval-every", type=int, default=0, help="0 = auto")
+    ap.add_argument("--max-len", type=int, default=512)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--overfit", type=int, default=0, help="debug: train and dev on first N train sentences")
+    a = ap.parse_args(argv)
+
+    random.seed(a.seed); np.random.seed(a.seed); torch.manual_seed(a.seed)
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    os.makedirs(a.out, exist_ok=True)
+    log = open(os.path.join(a.out, "train.log"), "a")
+
+    def p(*x):
+        s = " ".join(str(y) for y in x)
+        print(s, flush=True)
+        print(s, file=log, flush=True)
+
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(a.encoder)
+    aligner = Aligner(tok)
+    train_sents = read_conllu(a.train)
+    dev_path = a.dev
+    if a.overfit:
+        train_sents = train_sents[:a.overfit]
+        dev_path = os.path.join(a.out, "overfit.conllu")
+        write_conllu(train_sents, dev_path)
+    lexicon = read_lexicon(a.lexicon) if a.lexicon else []
+    vocabs = Vocabs().build(train_sents, lexicon)
+    items = [featurize(s, aligner, vocabs) for s in train_sents]
+    n_words = sum(len(it.word_tok) for it in items)
+    max_steps = a.max_steps or int(min(max(25 * math.sqrt(n_words), 2000), 20000))
+    eval_every = a.eval_every or max(250, min(1000, max_steps // 20))
+    lr_enc = a.lr_enc or (5e-4 if a.lora_r > 0 else 3e-5)
+    cfg = {"encoder": a.encoder, "lora_r": a.lora_r, "max_len": a.max_len, "max_sub_per_token": 16}
+    p(f"train sents={len(items)} words={n_words} steps={max_steps} eval_every={eval_every} "
+      f"upos={len(vocabs.upos)} xpos={len(vocabs.xpos)} deprel={len(vocabs.deprel)} feats={len(vocabs.feats)} "
+      f"chars={len(vocabs.chars)} lexicon={len(lexicon)} device={dev}")
+
+    model = UDModel(cfg, vocabs).to(dev)
+    enc_params = [q for n, q in model.named_parameters() if q.requires_grad and n.startswith("encoder.")]
+    head_params = [q for n, q in model.named_parameters() if q.requires_grad and not n.startswith("encoder.")]
+    p(f"trainable encoder params={sum(q.numel() for q in enc_params):,} heads={sum(q.numel() for q in head_params):,}")
+    opt = torch.optim.AdamW([{"params": enc_params, "lr": lr_enc}, {"params": head_params, "lr": a.lr_heads}],
+                            weight_decay=0.01)
+    warm = max(1, int(0.05 * max_steps))
+    def lr_lambda(s):
+        return (s + 1) / warm if s < warm else max(0.0, (max_steps - s) / max(1, max_steps - warm))
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda)
+
+    best, best_step, step, epoch, bad_steps = -1.0, 0, 0, 0, 0
+    t0 = time.time()
+    run = {}
+    while step < max_steps:
+        for idx in batches(items, a.batch_size, shuffle=True, seed=a.seed + epoch):
+            if step >= max_steps:
+                break
+            model.train()
+            lex = random.sample(lexicon, min(a.lexicon_batch, len(lexicon))) if lexicon else ()
+            with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+                losses = model.loss([items[i] for i in idx], aligner, lex)
+            loss = sum(losses.values())
+            if not torch.isfinite(loss):
+                bad_steps += 1
+                p(f"step {step}: non-finite loss, skipping ({bad_steps})")
+                opt.zero_grad(set_to_none=True)
+                if bad_steps > 50:
+                    sys.exit("too many non-finite losses, aborting")
+                continue
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
+            step += 1
+            for k, v in losses.items():
+                run[k] = 0.98 * run.get(k, v.item()) + 0.02 * v.item()
+            if step % 50 == 0:
+                p(f"step {step} " + " ".join(f"{k}={v:.3f}" for k, v in run.items()) + f" {time.time() - t0:.0f}s")
+            if step % eval_every == 0 or step == max_steps:
+                pred = os.path.join(a.out, "dev.pred.conllu")
+                predict_file(model, aligner, dev_path, pred)
+                m = evaluate_files(dev_path, pred)
+                score = (m["LAS"] + m["MLAS"] + m["BLEX"]) / 3
+                p(f"EVAL step {step} " + " ".join(f"{k}={m[k]:.2f}" for k in METRICS) + f" sel={score:.2f}")
+                if score > best:
+                    best, best_step = score, step
+                    save_model(model, a.out)
+                    p(f"  saved best (sel={best:.2f})")
+        epoch += 1
+
+    p(f"done. best sel={best:.2f} at step {best_step}")
+    model, aligner = load_model(a.out, dev)
+    final = {}
+    for split, path in [("dev", dev_path), ("test", a.test)]:
+        if not path:
+            continue
+        pred = os.path.join(a.out, f"{split}.pred.conllu")
+        predict_file(model, aligner, path, pred)
+        final[split] = evaluate_files(path, pred)
+        p(f"FINAL {split} " + " ".join(f"{k}={final[split][k]:.2f}" for k in METRICS))
+    save_json(final, os.path.join(a.out, "scores.json"))
+
+
+if __name__ == "__main__":
+    main()

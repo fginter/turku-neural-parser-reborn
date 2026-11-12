@@ -1,0 +1,58 @@
+# udmono design decisions (Nov 2026)
+
+## Goal and scope
+- Infrastructure: a maintained, permissively licensed, pip-installable, GPU-local raw-text → CoNLL-U parser.
+  Motivation: Turku neural parser retired, Trankit unmaintained, Stanza still a BiLSTM-era design,
+  UDPipe 2 models non-commercial (CC BY-NC-SA) and mostly used as a web service.
+- Target: ≥ Trankit on almost everything. Parsing accuracy is near ceiling, so no LAS race and no ablation program.
+
+## Architecture
+- **Encoder:** mmBERT-base (ModernBERT architecture; 1833 languages, 8k context, MIT). Fallback if the gate
+  fails: XLM-R-large (Trankit-large's encoder). Nobody has published an mmBERT vs XLM-R comparison on UD,
+  so that's one decision gate, not a study. Per-language LoRA plus per-language heads on one shared base;
+  label sets (XPOS, FEATS, deprel subtypes) are treebank-specific.
+- **Subwords vs UD tokens vs UD words:** subwords are internal only. The text is tokenized once; subwords map
+  to UD tokens by character overlap. Token vector = mean of overlapping subwords (scalar mix of layers).
+  Word vector = token vector + "part k of MWT" embedding.
+- **Tagger:** UPOS, XPOS, factored FEATS (one classifier per feature).
+- **Parser:** biaffine arcs + labels (Dozat & Manning), Chu–Liu–Edmonds with a single root.
+  - Transition-based parsing was considered and rejected: with strong encoders, the transition/graph gap is
+    ~gone (Kulmizev et al. 2019); linear time is irrelevant at sentence length; biaffine is simpler.
+- **Lemmatizer:** char seq2seq with pointer-generator copy, as in the earlier Turku/Kanerva OpenNMT lemmatizer,
+  which beat Trankit's. Output = generate | copy | copy-lowercased (the last replaces a casing head).
+  Every conditioning source is optional: `[task][UPOS][Feat=Val]… chars` + context vector or learned null.
+  This allows training on context-free lexicon data (form, lemma, UPOS, FEATS) alongside treebank words.
+  **Edit-tree classification was rejected** by the owner.
+- **MWT expansion:** the same decoder with a task token.
+
+## Raw text (stage 2)
+- Character-level head on encoder states: token start/continue/outside, sentence end, MWT flag.
+  Character level because UD token boundaries fall inside subwords.
+- Overlapping windows (e.g. 1024 subwords, stride ~768) with ModernBERT local attention respected (band mask).
+  Snap strides to sentence boundaries: emit only complete sentences from the window's central region, and
+  start the next window before the first unemitted sentence. Every sentence then gets full left/right context in one pass.
+  - Rejected: streaming/incremental parsing (the parser must see the end of the sentence); KV-cache /
+    Transformer-XL recurrence (works approximately, but the ~1.3× overlap cost is cheaper than the machinery).
+- Junk guards: ≤16 subwords per token encoded (done), forced sentence split at ~250 words, length caps on
+  runs without whitespace, input normalization only on the model side with an offset map back to the original.
+- Training: pseudo-documents from UD (real order where `# newdoc` exists), with heavy noise augmentation
+  (drop final punctuation, random case, junk/emoji spans, no paragraph breaks).
+
+## Training recipe (frozen)
+- AdamW; LoRA lr 5e-4 (full FT 3e-5); heads 1e-3; 5% warmup + linear decay; grad clip 1.0; bf16 on GPU.
+- Steps = 25·√(train words), clipped to [2000, 20000]. Equal loss weights, each loss normalized per word.
+- Selection: dev mean(LAS, MLAS, BLEX) via the official script.
+- Planned for all-treebank runs: multilingual stage-1 adapter as initialization for small treebanks;
+  regression gate against the previous release; Slurm array, idempotent and resumable.
+
+## Dependencies (stage 3)
+- Port the encoder to ~300 lines of torch (embeddings, RoPE, GeGLU, LayerNorm, SDPA); load safetensors.
+  Keep HF `tokenizers` (small, stable). Parity test against transformers. No transformers or peft at runtime.
+
+## Considered and parked
+- Longer left context: possible via windows, expected to help tagging/lemmas more than parsing; not a priority.
+- LLM-based bidirectionalized encoders (LLM2Vec-style): possible "accurate" variant later; throughput cost
+  2–25×. If tried, start from the base LLM, truncate to the middle layers, and compare LAS per GPU-hour.
+
+## Findings
+(append here: tokenizer quirks, throughput, failure modes)

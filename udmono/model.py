@@ -1,0 +1,297 @@
+"""Monolithic UD model: encoder (+LoRA) -> token vectors -> MWT -> word vectors ->
+tagger / biaffine parser / seq2seq lemmatizer."""
+import random
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from . import mst
+from .conllu import Sentence, Token, Word
+from .data import MAX_PARTS, SEP_CHAR, TASK_LEMMA, TASK_MWT, format_feats
+from .decoder import CharDecoder, Example
+
+
+def mlp(i, o, drop):
+    return nn.Sequential(nn.Linear(i, o), nn.GELU(), nn.Dropout(drop))
+
+
+class ScalarMix(nn.Module):
+    def __init__(self, n):
+        super().__init__()
+        self.w = nn.Parameter(torch.zeros(n))
+        self.gamma = nn.Parameter(torch.ones(1))
+
+    def forward(self, hs):
+        w = self.w.softmax(0)
+        return self.gamma * sum(wi * h for wi, h in zip(w, hs))
+
+
+class UDModel(nn.Module):
+    def __init__(self, cfg, vocabs, load_pretrained=True):
+        super().__init__()
+        from transformers import AutoConfig, AutoModel
+        self.cfg, self.vocabs = cfg, vocabs
+        ecfg = AutoConfig.from_pretrained(cfg["encoder"])
+        if getattr(ecfg, "model_type", "") == "modernbert":
+            ecfg.reference_compile = False  # no torch.compile surprises
+        if load_pretrained:
+            enc = AutoModel.from_pretrained(cfg["encoder"], config=ecfg)
+        else:
+            enc = AutoModel.from_config(ecfg)
+        if cfg["lora_r"] > 0:
+            from peft import LoraConfig, get_peft_model
+            enc = get_peft_model(enc, LoraConfig(r=cfg["lora_r"], lora_alpha=2 * cfg["lora_r"],
+                                                 lora_dropout=0.05, target_modules="all-linear"))
+        self.encoder = enc
+        d = ecfg.hidden_size
+        self.d = d
+        drop = cfg.get("dropout", 0.2)
+        self.mix = ScalarMix(ecfg.num_hidden_layers + 1)
+        self.drop = nn.Dropout(drop)
+        self.part_emb = nn.Embedding(MAX_PARTS + 1, d)
+        nn.init.zeros_(self.part_emb.weight)
+        self.mwt = nn.Linear(d, 2)
+        self.upos = nn.Sequential(mlp(d, d, drop), nn.Linear(d, len(vocabs.upos)))
+        self.xpos = nn.Sequential(mlp(d, d, drop), nn.Linear(d, len(vocabs.xpos)))
+        self.feat_sizes = [len(vocabs.feats[n]) for n in vocabs.feat_names]
+        self.feats = nn.Sequential(mlp(d, d, drop), nn.Linear(d, max(sum(self.feat_sizes), 1)))
+        a, l = cfg.get("arc_dim", 512), cfg.get("lab_dim", 128)
+        self.root = nn.Parameter(torch.randn(d) * 0.02)
+        self.arc_dep, self.arc_head = mlp(d, a, drop), mlp(d, a, drop)
+        self.arc_U = nn.Parameter(torch.zeros(a, a))
+        self.arc_u = nn.Linear(a, 1, bias=False)
+        self.lab_dep, self.lab_head = mlp(d, l, drop), mlp(d, l, drop)
+        self.lab_U = nn.Parameter(torch.zeros(len(vocabs.deprel), l, l))
+        self.lab_lin = nn.Linear(2 * l, len(vocabs.deprel))
+        self.dec = CharDecoder(vocabs, d)
+        self.task_lemma = vocabs.tags.get(TASK_LEMMA)
+        self.task_mwt = vocabs.tags.get(TASK_MWT)
+
+    @property
+    def device(self):
+        return self.root.device
+
+    # ---- encoder -------------------------------------------------------------------
+    def encode(self, items, aligner):
+        """Return token vectors (B, T, d) and token mask."""
+        dev = self.device
+        maxc = self.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix)
+        rows, where = [], []  # where[b] = list of (row, start)
+        for it in items:
+            w = []
+            for st in range(0, len(it.sub_ids), maxc):
+                w.append((len(rows), st))
+                rows.append(aligner.prefix + it.sub_ids[st:st + maxc] + aligner.suffix)
+            where.append(w)
+        L = max(len(r) for r in rows)
+        pad_id = aligner.tok.pad_token_id or 0
+        ids = torch.tensor([r + [pad_id] * (L - len(r)) for r in rows], device=dev)
+        am = torch.tensor([[1] * len(r) + [0] * (L - len(r)) for r in rows], device=dev)
+        out = self.encoder(input_ids=ids, attention_mask=am, output_hidden_states=True)
+        hid = self.mix(out.hidden_states)  # (R, L, d)
+        flat = hid.reshape(-1, hid.size(-1))
+        # token pooling: mean over (possibly capped) subwords of each token
+        P = len(aligner.prefix)
+        B = len(items)
+        T = max(len(it.tok_subs) for it in items)
+        K = max(len(s) for it in items for s in it.tok_subs)
+        gidx = torch.zeros(B, T, K, dtype=torch.long)
+        gmask = torch.zeros(B, T, K)
+        for b, it in enumerate(items):
+            for t, subs in enumerate(it.tok_subs):
+                for k, si in enumerate(subs):
+                    row, st = where[b][si // maxc]
+                    gidx[b, t, k] = row * L + P + (si - st)
+                    gmask[b, t, k] = 1
+        gidx, gmask = gidx.to(dev), gmask.to(dev)
+        tv = (flat[gidx] * gmask.unsqueeze(-1).to(flat.dtype)).sum(2) / gmask.sum(2, keepdim=True).clamp(min=1).to(flat.dtype)
+        tmask = gmask[:, :, 0] > 0
+        return self.drop(tv), tmask
+
+    def word_vectors(self, tv, word_tok, word_part):
+        B = tv.size(0)
+        wv = tv[torch.arange(B, device=tv.device).unsqueeze(1), word_tok]
+        return wv + self.part_emb(word_part).to(wv.dtype)
+
+    # ---- heads -----------------------------------------------------------------------
+    def arc_scores(self, wv, wmask):
+        B = wv.size(0)
+        hv = torch.cat([self.root.to(wv.dtype).expand(B, 1, -1), wv], 1)
+        dep, head = self.arc_dep(wv), self.arc_head(hv)
+        s = torch.einsum("bia,ac,bjc->bij", dep, self.arc_U.to(dep.dtype), head) + self.arc_u(head).transpose(1, 2)
+        hmask = torch.cat([torch.ones_like(wmask[:, :1]), wmask], 1)
+        return s.float().masked_fill(~hmask.unsqueeze(1), -1e9), hv
+
+    def lab_scores(self, wv, hv, heads):
+        dep = self.lab_dep(wv)
+        hall = self.lab_head(hv)
+        h = hall[torch.arange(wv.size(0), device=wv.device).unsqueeze(1), heads]
+        s = torch.einsum("bwi,lij,bwj->bwl", dep, self.lab_U.to(dep.dtype), h)
+        return (s + self.lab_lin(torch.cat([dep, h], -1))).float()
+
+    def feat_logits(self, wv):
+        return self.feats(wv).float().split(self.feat_sizes, -1) if self.feat_sizes else []
+
+    # ---- training ----------------------------------------------------------------------
+    def _pad(self, rows, v=0):
+        L = max(len(r) for r in rows)
+        return torch.tensor([r + [v] * (L - len(r)) for r in rows], device=self.device)
+
+    def loss(self, items, aligner, lexicon_batch=()):
+        dev = self.device
+        cfg = self.cfg
+        tv, tmask = self.encode(items, aligner)
+        losses = {}
+        # MWT detection
+        mwt_gold = self._pad([it.mwt for it in items], -100)
+        losses["mwt"] = F.cross_entropy(self.mwt(tv).float().flatten(0, 1), mwt_gold.flatten(), ignore_index=-100)
+        # words
+        word_tok = self._pad([it.word_tok for it in items])
+        word_part = self._pad([it.word_part for it in items])
+        wmask = self._pad([[1] * len(it.word_tok) for it in items]).bool()
+        wv = self.word_vectors(tv, word_tok, word_part)
+        ign = lambda key: self._pad([getattr(it, key) for it in items], -100)
+        upos_l, xpos_l = self.upos(wv).float(), self.xpos(wv).float()
+        losses["upos"] = F.cross_entropy(upos_l.flatten(0, 1), ign("upos").flatten(), ignore_index=-100)
+        losses["xpos"] = F.cross_entropy(xpos_l.flatten(0, 1), ign("xpos").flatten(), ignore_index=-100)
+        fl = self.feat_logits(wv)
+        if fl:
+            Fn = len(fl)
+            W = wv.size(1)
+            fg = torch.full((len(items), W, Fn), -100, dtype=torch.long)
+            for b, it in enumerate(items):
+                if it.feats:
+                    fg[b, :len(it.feats)] = torch.tensor(it.feats)
+            fg = fg.to(dev)
+            losses["feats"] = sum(F.cross_entropy(l.flatten(0, 1), fg[:, :, i].flatten(), ignore_index=-100)
+                                  for i, l in enumerate(fl)) / Fn
+        arc, hv = self.arc_scores(wv, wmask)
+        heads = ign("head")
+        losses["arc"] = F.cross_entropy(arc.flatten(0, 1), heads.flatten(), ignore_index=-100)
+        lab = self.lab_scores(wv, hv, heads.clamp(min=0))
+        losses["lab"] = F.cross_entropy(lab.flatten(0, 1), ign("deprel").flatten(), ignore_index=-100)
+        # decoder examples: lemmas (treebank + lexicon) and MWT expansions
+        with torch.no_grad():
+            pu = upos_l.argmax(-1).tolist()
+            pf = [l.argmax(-1).tolist() for l in fl]
+        cond_rows, exs = [], []
+        names = self.vocabs.feat_names
+        flat_wv = wv.reshape(-1, wv.size(-1))
+        W = wv.size(1)
+        for b, it in enumerate(items):
+            for i, lem in enumerate(it.lemma):
+                if lem == "_" and it.word_forms[i] != "_":
+                    continue
+                if random.random() < cfg.get("p_pred_tags", 0.5):
+                    up = self.vocabs.upos.itos[pu[b][i]]
+                    fd = {n: self.vocabs.feats[n].itos[pf[k][b][i]] for k, n in enumerate(names) if pf[k][b][i] > 0}
+                else:
+                    up = self.vocabs.upos.itos[it.upos[i]]
+                    fd = {n: self.vocabs.feats[n].itos[v] for n, v in zip(names, it.feats[i]) if v > 0}
+                r = random.random()
+                use_up = r > cfg.get("p_drop_upos", 0.15)
+                use_f = use_up and random.random() > cfg.get("p_drop_feats", 0.15)
+                tags = self.vocabs.tag_ids(up if use_up else None, fd if use_f else None)
+                use_vec = random.random() > cfg.get("p_drop_vec", 0.1)
+                exs.append(Example(self.task_lemma, tags, it.word_forms[i], lem, b * W + i if use_vec else -1))
+        for form, lemma, up, ft in lexicon_batch:
+            from .data import parse_feats
+            exs.append(Example(self.task_lemma,
+                               self.vocabs.tag_ids(None if up == "_" else up, parse_feats(ft) if up != "_" else None),
+                               form, lemma, -1))
+        lem_loss = self.dec.loss(exs, flat_wv)
+        if lem_loss is not None:
+            losses["lemma"] = lem_loss
+        flat_tv = tv.reshape(-1, tv.size(-1))
+        T = tv.size(1)
+        mexs = [Example(self.task_mwt, [], it.tok_forms[t], it.mwt_target[t], b * T + t)
+                for b, it in enumerate(items) for t in range(len(it.tok_forms)) if it.mwt[t]]
+        if mexs:
+            losses["mwt_exp"] = self.dec.loss(mexs, flat_tv)
+        return losses
+
+    # ---- prediction ----------------------------------------------------------------------
+    @torch.no_grad()
+    def predict(self, items, aligner, use_tags=True, use_vec=True):
+        """Returns list of predicted Sentences (same tokens/comments as input)."""
+        tv, tmask = self.encode(items, aligner)
+        B, T = tv.size(0), tv.size(1)
+        flat_tv = tv.reshape(-1, tv.size(-1))
+        is_mwt = self.mwt(tv).argmax(-1).tolist()
+        mexs, mpos = [], []
+        for b, it in enumerate(items):
+            for t in range(len(it.tok_forms)):
+                if is_mwt[b][t]:
+                    mexs.append(Example(self.task_mwt, [], it.tok_forms[t], None, b * T + t))
+                    mpos.append((b, t))
+        expansions = {}
+        for (b, t), s in zip(mpos, self.dec.generate(mexs, flat_tv)):
+            parts = [p for p in s.split(SEP_CHAR) if p]
+            if len(parts) >= 2:
+                expansions[(b, t)] = parts
+        word_tok, word_part, word_forms = [], [], []
+        for b, it in enumerate(items):
+            wt, wp, wf = [], [], []
+            for t, form in enumerate(it.tok_forms):
+                parts = expansions.get((b, t))
+                if parts:
+                    for k, p in enumerate(parts):
+                        wt.append(t); wp.append(min(k + 1, MAX_PARTS)); wf.append(p)
+                else:
+                    wt.append(t); wp.append(0); wf.append(form)
+            word_tok.append(wt); word_part.append(wp); word_forms.append(wf)
+        wmask = self._pad([[1] * len(w) for w in word_tok]).bool()
+        wv = self.word_vectors(tv, self._pad(word_tok), self._pad(word_part))
+        W = wv.size(1)
+        upos = self.upos(wv).argmax(-1).tolist()
+        xpos = self.xpos(wv).argmax(-1).tolist()
+        fl = [l.argmax(-1).tolist() for l in self.feat_logits(wv)]
+        arc, hv = self.arc_scores(wv, wmask)
+        arc = arc.log_softmax(-1).cpu().numpy()
+        heads = []
+        for b in range(B):
+            n = len(word_tok[b])
+            S = np.zeros((n + 1, n + 1))
+            S[1:, :] = arc[b, :n, :n + 1]
+            heads.append(mst.decode(S)[1:].tolist())
+        hp = self._pad(heads)
+        labs = self.lab_scores(wv, hv, hp).argmax(-1).tolist()
+        V = self.vocabs
+        names = V.feat_names
+        feats = [[{n: V.feats[n].itos[fl[k][b][i]] for k, n in enumerate(names) if fl[k][b][i] > 0}
+                  for i in range(len(word_tok[b]))] for b in range(B)]
+        flat_wv = wv.reshape(-1, wv.size(-1))
+        lexs = []
+        for b in range(B):
+            for i, f in enumerate(word_forms[b]):
+                tags = V.tag_ids(V.upos.itos[upos[b][i]], feats[b][i]) if use_tags else []
+                lexs.append(Example(self.task_lemma, tags, f, None, b * W + i if use_vec else -1))
+        lemmas = iter(self.dec.generate(lexs, flat_wv))
+        out = []
+        for b, it in enumerate(items):
+            toks, wi = [], 0
+            for t, tok in enumerate(it.sent.tokens):
+                ws = []
+                while wi < len(word_tok[b]) and word_tok[b][wi] == t:
+                    lem = next(lemmas) or word_forms[b][wi]
+                    ws.append(Word([str(wi + 1), word_forms[b][wi], lem, V.upos.itos[upos[b][wi]],
+                                    V.xpos.itos[xpos[b][wi]], format_feats(feats[b][wi]),
+                                    str(heads[b][wi]), V.deprel.itos[labs[b][wi]], "_", "_"]))
+                    wi += 1
+                misc = tok.misc if tok.misc else "_"
+                if len(ws) == 1 and tok.is_mwt:  # gold MWT predicted as plain word: keep only SpaceAfter
+                    misc = "SpaceAfter=No" if not tok.space_after else "_"
+                toks.append(Token(tok.form, misc, ws))
+            out.append(Sentence(it.sent.comments, toks))
+        return out
+
+    # ---- standalone lemmatizer API (no context) ----------------------------------------
+    @torch.no_grad()
+    def lemmatize_words(self, triples):
+        """triples: (form, upos or None, feats-string or None) -> lemmas, no encoder involved."""
+        from .data import parse_feats
+        exs = [Example(self.task_lemma, self.vocabs.tag_ids(u, parse_feats(f) if f is not None else None), w, None, -1)
+               for w, u, f in triples]
+        return self.dec.generate(exs, None)
