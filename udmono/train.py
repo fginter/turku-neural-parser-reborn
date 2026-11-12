@@ -55,6 +55,7 @@ def load_model(path, device):
     vocabs = Vocabs.from_json(load_json(os.path.join(path, "vocabs.json")))
     model = UDModel(cfg, vocabs)
     sd = torch.load(os.path.join(path, "model.pt"), map_location="cpu")
+    sd = {("mix.all." + k[4:] if k in ("mix.w", "mix.gamma") else k): v for k, v in sd.items()}  # pre-ModuleDict models
     missing, unexpected = model.load_state_dict(sd, strict=False)
     bad = [k for k in missing if not k.startswith("encoder.")]
     assert not bad and not unexpected, (bad, unexpected)
@@ -75,6 +76,7 @@ def main(argv=None):
     ap.add_argument("--lora-r", type=int, default=32, help="0 = full fine-tuning")
     ap.add_argument("--lr-enc", type=float, default=None)
     ap.add_argument("--lr-heads", type=float, default=1e-3)
+    ap.add_argument("--per-task-mix", action="store_true", help="separate layer mixes for tagging, parsing, char decoder")
     ap.add_argument("--batch-size", type=int, default=32)
     ap.add_argument("--max-steps", type=int, default=0, help="0 = auto: 25*sqrt(train words), clipped to [2000, 20000]")
     ap.add_argument("--eval-every", type=int, default=0, help="0 = auto")
@@ -110,7 +112,8 @@ def main(argv=None):
     max_steps = a.max_steps or int(min(max(25 * math.sqrt(n_words), 2000), 20000))
     eval_every = a.eval_every or max(250, min(1000, max_steps // 20))
     lr_enc = a.lr_enc or (5e-4 if a.lora_r > 0 else 3e-5)
-    cfg = {"encoder": a.encoder, "lora_r": a.lora_r, "max_len": a.max_len, "max_sub_per_token": 16}
+    cfg = {"encoder": a.encoder, "lora_r": a.lora_r, "max_len": a.max_len, "max_sub_per_token": 16,
+           "per_task_mix": a.per_task_mix}
     p(f"train sents={len(items)} words={n_words} steps={max_steps} eval_every={eval_every} "
       f"upos={len(vocabs.upos)} xpos={len(vocabs.xpos)} deprel={len(vocabs.deprel)} feats={len(vocabs.feats)} "
       f"chars={len(vocabs.chars)} lexicon={len(lexicon)} device={dev}")
@@ -182,6 +185,8 @@ def main(argv=None):
                 m = evaluate_files(dev_path, pred)
                 score = (m["LAS"] + m["MLAS"] + m["BLEX"]) / 3
                 p(f"EVAL step {step} " + " ".join(f"{k}={m[k]:.2f}" for k in METRICS) + f" sel={score:.2f}")
+                for g, mix in model.mix.items():
+                    p(f"  mix {g}: gamma={mix.gamma.item():.2f} w=" + " ".join(f"{x:.2f}" for x in mix.w.softmax(0).tolist()))
                 if score > best:
                     best, best_step = score, step
                     save_model(model, a.out)

@@ -13,6 +13,9 @@ from .data import MAX_PARTS, SEP_CHAR, TASK_LEMMA, TASK_MWT, format_feats
 from .decoder import CharDecoder, Example
 
 
+MIX_GROUPS = ("tag", "parse", "dec")
+
+
 def mlp(i, o, drop):
     return nn.Sequential(nn.Linear(i, o), nn.GELU(), nn.Dropout(drop))
 
@@ -48,7 +51,10 @@ class UDModel(nn.Module):
         d = ecfg.hidden_size
         self.d = d
         drop = cfg.get("dropout", 0.2)
-        self.mix = ScalarMix(ecfg.num_hidden_layers + 1)
+        # layer mix: one shared, or one per task group (tag: mwt/upos/xpos/feats, parse: arcs/labels,
+        # dec: lemma + mwt expansion conditioning)
+        self.mix_groups = MIX_GROUPS if cfg.get("per_task_mix") else ("all",)
+        self.mix = nn.ModuleDict({g: ScalarMix(ecfg.num_hidden_layers + 1) for g in self.mix_groups})
         self.drop = nn.Dropout(drop)
         self.part_emb = nn.Embedding(MAX_PARTS + 1, d)
         nn.init.zeros_(self.part_emb.weight)
@@ -75,7 +81,7 @@ class UDModel(nn.Module):
 
     # ---- encoder -------------------------------------------------------------------
     def encode(self, items, aligner):
-        """Return token vectors (B, T, d) and token mask."""
+        """Return {task group: token vectors (B, T, d)} and token mask."""
         dev = self.device
         maxc = self.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix)
         rows, where = [], []  # where[b] = list of (row, start)
@@ -90,8 +96,6 @@ class UDModel(nn.Module):
         ids = torch.tensor([r + [pad_id] * (L - len(r)) for r in rows], device=dev)
         am = torch.tensor([[1] * len(r) + [0] * (L - len(r)) for r in rows], device=dev)
         out = self.encoder(input_ids=ids, attention_mask=am, output_hidden_states=True)
-        hid = self.mix(out.hidden_states)  # (R, L, d)
-        flat = hid.reshape(-1, hid.size(-1))
         # token pooling: mean over (possibly capped) subwords of each token
         P = len(aligner.prefix)
         B = len(items)
@@ -106,9 +110,15 @@ class UDModel(nn.Module):
                     gidx[b, t, k] = row * L + P + (si - st)
                     gmask[b, t, k] = 1
         gidx, gmask = gidx.to(dev), gmask.to(dev)
-        tv = (flat[gidx] * gmask.unsqueeze(-1).to(flat.dtype)).sum(2) / gmask.sum(2, keepdim=True).clamp(min=1).to(flat.dtype)
         tmask = gmask[:, :, 0] > 0
-        return self.drop(tv), tmask
+        tvs = {}
+        for g, mix in self.mix.items():
+            flat = mix(out.hidden_states).reshape(-1, self.d)  # (R*L, d)
+            tv = (flat[gidx] * gmask.unsqueeze(-1).to(flat.dtype)).sum(2) / gmask.sum(2, keepdim=True).clamp(min=1).to(flat.dtype)
+            tvs[g] = self.drop(tv)
+        if "all" in tvs:
+            tvs = {g: tvs["all"] for g in MIX_GROUPS}
+        return tvs, tmask
 
     def word_vectors(self, tv, word_tok, word_part):
         B = tv.size(0)
@@ -142,16 +152,17 @@ class UDModel(nn.Module):
     def loss(self, items, aligner, lexicon_batch=()):
         dev = self.device
         cfg = self.cfg
-        tv, tmask = self.encode(items, aligner)
+        tvs, tmask = self.encode(items, aligner)
         losses = {}
         # MWT detection
         mwt_gold = self._pad([it.mwt for it in items], -100)
-        losses["mwt"] = F.cross_entropy(self.mwt(tv).float().flatten(0, 1), mwt_gold.flatten(), ignore_index=-100)
+        losses["mwt"] = F.cross_entropy(self.mwt(tvs["tag"]).float().flatten(0, 1), mwt_gold.flatten(), ignore_index=-100)
         # words
         word_tok = self._pad([it.word_tok for it in items])
         word_part = self._pad([it.word_part for it in items])
         wmask = self._pad([[1] * len(it.word_tok) for it in items]).bool()
-        wv = self.word_vectors(tv, word_tok, word_part)
+        wvs = {g: self.word_vectors(tvs[g], word_tok, word_part) for g in MIX_GROUPS}
+        wv = wvs["tag"]
         ign = lambda key: self._pad([getattr(it, key) for it in items], -100)
         upos_l, xpos_l = self.upos(wv).float(), self.xpos(wv).float()
         losses["upos"] = F.cross_entropy(upos_l.flatten(0, 1), ign("upos").flatten(), ignore_index=-100)
@@ -167,10 +178,10 @@ class UDModel(nn.Module):
             fg = fg.to(dev)
             losses["feats"] = sum(F.cross_entropy(l.flatten(0, 1), fg[:, :, i].flatten(), ignore_index=-100)
                                   for i, l in enumerate(fl)) / Fn
-        arc, hv = self.arc_scores(wv, wmask)
+        arc, hv = self.arc_scores(wvs["parse"], wmask)
         heads = ign("head")
         losses["arc"] = F.cross_entropy(arc.flatten(0, 1), heads.flatten(), ignore_index=-100)
-        lab = self.lab_scores(wv, hv, heads.clamp(min=0))
+        lab = self.lab_scores(wvs["parse"], hv, heads.clamp(min=0))
         losses["lab"] = F.cross_entropy(lab.flatten(0, 1), ign("deprel").flatten(), ignore_index=-100)
         # decoder examples: lemmas (treebank + lexicon) and MWT expansions
         with torch.no_grad():
@@ -178,7 +189,7 @@ class UDModel(nn.Module):
             pf = [l.argmax(-1).tolist() for l in fl]
         cond_rows, exs = [], []
         names = self.vocabs.feat_names
-        flat_wv = wv.reshape(-1, wv.size(-1))
+        flat_wv = wvs["dec"].reshape(-1, self.d)
         W = wv.size(1)
         for b, it in enumerate(items):
             for i, lem in enumerate(it.lemma):
@@ -204,8 +215,8 @@ class UDModel(nn.Module):
         lem_loss = self.dec.loss(exs, flat_wv)
         if lem_loss is not None:
             losses["lemma"] = lem_loss
-        flat_tv = tv.reshape(-1, tv.size(-1))
-        T = tv.size(1)
+        flat_tv = tvs["dec"].reshape(-1, self.d)
+        T = tmask.size(1)
         mexs = [Example(self.task_mwt, [], it.tok_forms[t], it.mwt_target[t], b * T + t)
                 for b, it in enumerate(items) for t in range(len(it.tok_forms)) if it.mwt[t]]
         if mexs:  # normalized per token, not per MWT: rare MWTs (fi_tdt) must not dominate the batch
@@ -216,10 +227,10 @@ class UDModel(nn.Module):
     @torch.no_grad()
     def predict(self, items, aligner, use_tags=True, use_vec=True):
         """Returns list of predicted Sentences (same tokens/comments as input)."""
-        tv, tmask = self.encode(items, aligner)
-        B, T = tv.size(0), tv.size(1)
-        flat_tv = tv.reshape(-1, tv.size(-1))
-        is_mwt = self.mwt(tv).argmax(-1).tolist()
+        tvs, tmask = self.encode(items, aligner)
+        B, T = tmask.size(0), tmask.size(1)
+        flat_tv = tvs["dec"].reshape(-1, self.d)
+        is_mwt = self.mwt(tvs["tag"]).argmax(-1).tolist()
         mexs, mpos = [], []
         for b, it in enumerate(items):
             for t in range(len(it.tok_forms)):
@@ -243,12 +254,14 @@ class UDModel(nn.Module):
                     wt.append(t); wp.append(0); wf.append(form)
             word_tok.append(wt); word_part.append(wp); word_forms.append(wf)
         wmask = self._pad([[1] * len(w) for w in word_tok]).bool()
-        wv = self.word_vectors(tv, self._pad(word_tok), self._pad(word_part))
+        wt, wp = self._pad(word_tok), self._pad(word_part)
+        wvs = {g: self.word_vectors(tvs[g], wt, wp) for g in MIX_GROUPS}
+        wv = wvs["tag"]
         W = wv.size(1)
         upos = self.upos(wv).argmax(-1).tolist()
         xpos = self.xpos(wv).argmax(-1).tolist()
         fl = [l.argmax(-1).tolist() for l in self.feat_logits(wv)]
-        arc, hv = self.arc_scores(wv, wmask)
+        arc, hv = self.arc_scores(wvs["parse"], wmask)
         arc = arc.log_softmax(-1).cpu().numpy()
         heads = []
         for b in range(B):
@@ -257,12 +270,12 @@ class UDModel(nn.Module):
             S[1:, :] = arc[b, :n, :n + 1]
             heads.append(mst.decode(S)[1:].tolist())
         hp = self._pad(heads)
-        labs = self.lab_scores(wv, hv, hp).argmax(-1).tolist()
+        labs = self.lab_scores(wvs["parse"], hv, hp).argmax(-1).tolist()
         V = self.vocabs
         names = V.feat_names
         feats = [[{n: V.feats[n].itos[fl[k][b][i]] for k, n in enumerate(names) if fl[k][b][i] > 0}
                   for i in range(len(word_tok[b]))] for b in range(B)]
-        flat_wv = wv.reshape(-1, wv.size(-1))
+        flat_wv = wvs["dec"].reshape(-1, self.d)
         lexs = []
         for b in range(B):
             for i, f in enumerate(word_forms[b]):
