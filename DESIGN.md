@@ -68,5 +68,12 @@
   per sentence (so it is chunked at max_len 512). XLM-R-large 1.83 subwords/token, max 443. Neither has UD tokens
   without a subword. About 1% of tokens (0.8% mmBERT, 1.3% XLM-R) share a subword with a neighbour, almost all
   punctuation clusters like `."` and `..?`, and these tokens get identical vectors.
+- Encoder comparison on fi_tdt, gold tok, frozen recipe, **dev** sel = mean(LAS, MLAS, BLEX) (job 3040678 + 3039932):
+  XLM-R-large LoRA 90.41/90.37 (2 seeds; LAS 93.02/93.01). XLM-R-large full FT 90.74. mmBERT-base LoRA 89.27/88.77.
+  mmBERT-base full FT 88.97. XLM-R-base LoRA 88.47. XLM-R-large beats mmBERT-base by +1.4 sel / +0.9 LAS / +1.8 MLAS;
+  full FT adds only about +0.35 on XLM-R-large and nothing on mmBERT. **Decision (owner): XLM-R-large + LoRA.**
+  XLM-R-large runs as fast as mmBERT-base here (~0.32 s/step) because Finnish needs 20% fewer subwords.
+  Lemmas hardly depend on the encoder. LoRA dev sel was still rising at the last step (+0.13 over the last 1000).
+- Decisions are made on dev only. fi_tdt dev is harder than test: test LAS came out 0.35–0.7 above dev.
 - Stage-1 fi_tdt test (gold tok/sents, job 3035121): LAS 92.79 MLAS 87.51 BLEX 88.23 Lemmas 96.72, which beats
   Trankit-base (91.94/86.55/86.00/95.39) and is below Trankit-large (93.77/88.97/88.02/95.59), except on lemmas/BLEX.
