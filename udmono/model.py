@@ -153,6 +153,7 @@ class UDModel(nn.Module):
         dev = self.device
         cfg = self.cfg
         tvs, tmask = self.encode(items, aligner)
+        self.last_tv = tvs["tag"]  # shared token vectors (with a shared mix): where task gradients meet
         losses = {}
         # MWT detection
         mwt_gold = self._pad([it.mwt for it in items], -100)
