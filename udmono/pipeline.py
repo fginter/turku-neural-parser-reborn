@@ -1,5 +1,13 @@
-"""Raw text -> CoNLL-U: segmenter (tokens, sentences) then the parser model (MWT expansion, tags, lemmas, trees).
-python -m udmono.pipeline --seg DIR --parser DIR --input text.txt --output out.conllu [--gold gold.conllu]"""
+"""Command line: input (raw text, sentences, tokenized or CoNLL-U) -> CoNLL-U.
+
+python -m udmono --parser DIR [--seg DIR] [--input-format text|sentences|tokenized|conllu] [--input F] [--output F]
+  --comment-lines   in text format, lines starting with '# ' are metadata, not text (always on in the line formats)
+  --keep LIST       conllu input: columns copied verbatim from the input, '_' included
+                    (words,upos,xpos,feats,lemma,tree,deps,misc; default misc)
+  --encoding-errors strict (default: stop on invalid UTF-8) | replace (U+FFFD, for large unattended runs)
+  --gold F          score the output against this CoNLL-U with the official script
+Input/output default to stdin/stdout; progress, timing and scores go to stderr.
+"""
 import argparse
 import sys
 import time
@@ -7,15 +15,16 @@ import time
 import torch
 
 from . import conll18_ud_eval as ude
-from . import seg_train
+from .api import Pipeline
 from .conllu import write_conllu
-from .train import METRICS, load_model
+from .formats import FORMATS, KEEP
+from .train import METRICS
 
 
 def read_text(path, errors="strict"):
-    """Read UTF-8 input. strict: exit with the byte offset of the first invalid sequence; replace: U+FFFD per bad
-    byte, with a warning giving the count."""
-    data = open(path, "rb").read()
+    """Read UTF-8 input ('-' = stdin). strict: exit with the byte offset of the first invalid sequence; replace:
+    U+FFFD per bad byte, with a warning giving the count."""
+    data = sys.stdin.buffer.read() if path == "-" else open(path, "rb").read()
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError as e:
@@ -36,44 +45,54 @@ def parse_sentences(model, aligner, sents, batch_size=64):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--seg", required=True, help="segmenter run dir (seg.pt)")
-    ap.add_argument("--parser", required=True, help="parser run dir (model.pt)")
-    ap.add_argument("--input", required=True)
-    ap.add_argument("--output", required=True)
-    ap.add_argument("--gold", help="score the output against this CoNLL-U")
-    ap.add_argument("--encoding-errors", choices=("strict", "replace"), default="strict",
-                    help="invalid UTF-8 in the input: strict = stop with an error (default); replace = substitute "
-                         "U+FFFD for each bad byte and carry on, for large unattended runs")
+    ap = argparse.ArgumentParser(prog="udmono", description=__doc__.split("\n")[0])
+    ap.add_argument("--parser", required=True, help="parser model dir")
+    ap.add_argument("--seg", help="segmenter model dir (needed for text and sentences input)")
+    ap.add_argument("--input-format", choices=FORMATS, default="text")
+    ap.add_argument("--input", default="-")
+    ap.add_argument("--output", default="-")
+    ap.add_argument("--comment-lines", action="store_true")
+    ap.add_argument("--keep", default="misc", help=f"comma list from {','.join(KEEP)} (conllu input)")
+    ap.add_argument("--encoding-errors", choices=("strict", "replace"), default="strict")
+    ap.add_argument("--batch-size", type=int, default=64)
+    ap.add_argument("--gold")
     a = ap.parse_args(argv)
-    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    keep = [k for k in a.keep.split(",") if k]
+    if a.input_format in ("text", "sentences") and not a.seg:
+        ap.error(f"--input-format {a.input_format} needs --seg")
+    if set(keep) - set(KEEP):
+        ap.error(f"--keep: unknown {sorted(set(keep) - set(KEEP))}; choose from {','.join(KEEP)}")
     text = read_text(a.input, a.encoding_errors)
-    def now():
-        if dev.type == "cuda":
-            torch.cuda.synchronize()
-        return time.time()
-    t0 = now()
-    seg, seg_al = seg_train.load_model(a.seg, dev)
-    t1 = now()
-    sents = seg_train.segment_text(seg, seg_al, text)
-    t2 = now()
-    del seg
-    parser, par_al = load_model(a.parser, dev)
-    t3 = now()
-    pred = parse_sentences(parser, par_al, sents)
-    t4 = now()
-    write_conllu(pred, a.output)
-    n_tok = sum(len(s.tokens) for s in pred)
-    run = (t2 - t1) + (t4 - t3)
-    print(f"chars={len(text)} sents={len(pred)} tokens={n_tok}")
-    print(f"TIME load seg={t1 - t0:.1f}s parser={t3 - t2:.1f}s | segment={t2 - t1:.1f}s "
-          f"({n_tok / (t2 - t1):.0f} tok/s) parse={t4 - t3:.1f}s ({n_tok / (t4 - t3):.0f} tok/s) | "
-          f"total excl. loading={run:.1f}s ({n_tok / run:.0f} tok/s, {len(text) / run:.0f} chars/s)")
+    p = Pipeline(parser=a.parser, seg=a.seg, batch_size=a.batch_size)
+    t0 = time.time()
+    p.parser()
+    if a.input_format in ("text", "sentences"):
+        p.segmenter()
+    t1 = time.time()
+    if a.input_format == "text":
+        out = p.parse_text(text, comment_lines=a.comment_lines)
+    elif a.input_format == "conllu":
+        out = p.parse_conllu(text, keep=keep)
+    else:
+        out = p.parse_lines(text, a.input_format)
+    if p.device.type == "cuda":
+        torch.cuda.synchronize()
+    t2 = time.time()
+    if a.output == "-":
+        write_conllu(out, sys.stdout)
+    else:
+        write_conllu(out, a.output)
+    n_tok = sum(len(s.tokens) for s in out)
+    print(f"chars={len(text)} sents={len(out)} tokens={n_tok}", file=sys.stderr)
+    print(f"TIME load={t1 - t0:.1f}s | parse={t2 - t1:.1f}s ({n_tok / max(t2 - t1, 1e-9):.0f} tok/s, "
+          f"{len(text) / max(t2 - t1, 1e-9):.0f} chars/s)", file=sys.stderr)
     if a.gold:
+        if a.output == "-":
+            ap.error("--gold needs --output FILE")
         r = ude.evaluate(ude.load_conllu_file(a.gold), ude.load_conllu_file(a.output))
         m = {k: 100 * r[k].f1 for k in ["Sentences"] + METRICS}
         print("RAW " + " ".join(f"{k}={m[k]:.2f}" for k in ["Sentences"] + METRICS)
-              + f" sel={(m['LAS'] + m['MLAS'] + m['BLEX']) / 3:.2f}")
+              + f" sel={(m['LAS'] + m['MLAS'] + m['BLEX']) / 3:.2f}", file=sys.stderr)
 
 
 if __name__ == "__main__":

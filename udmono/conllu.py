@@ -65,37 +65,44 @@ class Sentence:
 
 
 def read_conllu(path):
-    sents, comments, tokens, pending = [], [], [], None  # pending = [end_id, Token]
+    """path or text file object"""
+    if hasattr(path, "read"):
+        return _read(path, getattr(path, "name", "<stream>"))
     with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.rstrip("\n")
-            if not line:
-                if tokens:
-                    sents.append(Sentence(comments, tokens))
-                comments, tokens, pending = [], [], None
-                continue
-            if line.startswith("#"):
-                comments.append(line)
-                continue
-            cols = line.split("\t")
-            if len(cols) != 10:
-                raise ValueError(f"{path}: bad line: {line!r}")
-            if "." in cols[ID]:
-                continue
-            if "-" in cols[ID]:
-                a, b = cols[ID].split("-")
-                tok = Token(cols[FORM], cols[MISC], [])
-                tokens.append(tok)
-                pending = [int(b), tok]
-                continue
-            wid = int(cols[ID])
-            w = Word(cols)
-            if pending is not None and wid <= pending[0]:
-                pending[1].words.append(w)
-                if wid == pending[0]:
-                    pending = None
-            else:
-                tokens.append(Token(cols[FORM], cols[MISC], [w]))
+        return _read(f, path)
+
+
+def _read(f, path):
+    sents, comments, tokens, pending = [], [], [], None  # pending = [end_id, Token]
+    for line in f:
+        line = line.rstrip("\n")
+        if not line:
+            if tokens:
+                sents.append(Sentence(comments, tokens))
+            comments, tokens, pending = [], [], None
+            continue
+        if line.startswith("#"):
+            comments.append(line)
+            continue
+        cols = line.split("\t")
+        if len(cols) != 10:
+            raise ValueError(f"{path}: bad line: {line!r}")
+        if "." in cols[ID]:
+            continue
+        if "-" in cols[ID]:
+            a, b = cols[ID].split("-")
+            tok = Token(cols[FORM], cols[MISC], [])
+            tokens.append(tok)
+            pending = [int(b), tok]
+            continue
+        wid = int(cols[ID])
+        w = Word(cols)
+        if pending is not None and wid <= pending[0]:
+            pending[1].words.append(w)
+            if wid == pending[0]:
+                pending = None
+        else:
+            tokens.append(Token(cols[FORM], cols[MISC], [w]))
     if tokens:
         sents.append(Sentence(comments, tokens))
     return sents

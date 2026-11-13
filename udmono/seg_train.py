@@ -45,6 +45,11 @@ def slice_bounds(text, size=SEG_SLICE_CHARS):
 
 
 def segment_text(model, aligner, text):
+    return to_conllu(text, decode(text, segment_labels(model, aligner, text)))
+
+
+def segment_labels(model, aligner, text):
+    """Per-char O/T/S labels for a whole document (labelled slice by slice)."""
     n_sub = model.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix)
     lab = bytearray()
     cuts = slice_bounds(text)
@@ -53,7 +58,7 @@ def segment_text(model, aligner, text):
     for a, b in zip(cuts, cuts[1:]):
         doc = prepare(RawDoc(text[a:b], aligner.tok))
         lab += predict_doc(model, doc, aligner.prefix, aligner.suffix, aligner.tok.pad_token_id or 0, n_sub=n_sub)
-    return to_conllu(text, decode(text, lab))
+    return lab
 
 
 def eval_seg(model, aligner, conllu, out):
