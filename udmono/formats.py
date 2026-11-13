@@ -128,7 +128,8 @@ def _valid_tree(heads):
 def merge_kept(inp, pred, keep):
     """Copy kept columns from input sentences into predictions. Word-level columns are copied per token only where
     the input and the prediction split the token into the same number of words (always true with 'words'). 'tree'
-    keeps HEAD/DEPREL only if the input has a complete valid tree and the words align 1:1. '_' never overwrites."""
+    keeps HEAD/DEPREL only if the input has a complete valid tree and the words align 1:1. Kept columns are copied
+    verbatim, '_' included (in UD '_' is a value, e.g. FEATS '_' = no features): keep only columns that are annotated."""
     keep = set(keep)
     for s_in, s_out in zip(inp, pred):
         aligned = len(s_in.tokens) == len(s_out.tokens) and all(
@@ -138,9 +139,9 @@ def merge_kept(inp, pred, keep):
                 continue
             for wa, wb in zip(a.words, b.words):
                 for name, ci in _COL.items():
-                    if name in keep and wa.cols[ci] != "_":
+                    if name in keep:
                         wb.cols[ci] = wa.cols[ci]
-                if "misc" in keep and b.is_mwt and wa.cols[MISC] != "_":
+                if "misc" in keep and b.is_mwt:
                     wb.cols[MISC] = wa.cols[MISC]
         if "deps" in keep and aligned:  # enhanced graph refers to word ids: only with a 1:1 word alignment
             for wa, wb in zip(s_in.words, s_out.words):
