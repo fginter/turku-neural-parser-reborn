@@ -108,8 +108,11 @@ def main(argv=None):
     ap.add_argument("--eval-every", type=int, default=0, help="0 = auto")
     ap.add_argument("--max-len", type=int, default=512)
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--ema", type=float, default=0.999, help="EMA decay of trainable weights, scored at every eval; 0 = off")
-    ap.add_argument("--grad-diag-every", type=int, default=50, help="log task-gradient cosines on token vectors; 0 = off")
+    ap.add_argument("--ema", type=float, default=0.999, help="EMA decay of trainable weights; evals score and save "
+                    "the EMA weights; 0 = off (live weights)")
+    ap.add_argument("--eval-live", action="store_true", help="with --ema, also score the live weights at every eval")
+    ap.add_argument("--grad-diag-every", type=int, default=0, help="log task-gradient cosines on token vectors every N "
+                    "steps; 0 = off")
     ap.add_argument("--overfit", type=int, default=0, help="debug: train and dev on first N train sentences")
     a = ap.parse_args(argv)
 
@@ -229,7 +232,8 @@ def main(argv=None):
                   + f" gmax={gmax:.1f} {time.time() - t0:.0f}s")
                 gmax = 0.0
             if step % eval_every == 0 or step == max_steps:
-                for kind in ("live", "ema") if ema is not None else ("live",):
+                kinds = ("live",) if ema is None else ("live", "ema") if a.eval_live else ("ema",)
+                for kind in kinds:
                     if kind == "ema":
                         swap_ema()
                     pred = os.path.join(a.out, "dev.pred.conllu")
@@ -238,7 +242,7 @@ def main(argv=None):
                     score = (m["LAS"] + m["MLAS"] + m["BLEX"]) / 3
                     tag = "EVAL" if kind == "live" else "EVAL-EMA"
                     p(f"{tag} step {step} " + " ".join(f"{k}={m[k]:.2f}" for k in METRICS) + f" sel={score:.2f}")
-                    if kind == "live":
+                    if kind == kinds[0]:
                         for g, mix in model.mix.items():
                             p(f"  mix {g}: gamma={mix.gamma.item():.2f} w=" + " ".join(f"{x:.2f}" for x in mix.w.softmax(0).tolist()))
                     best_by[kind] = max(best_by[kind], score)
