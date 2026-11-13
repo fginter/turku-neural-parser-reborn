@@ -10,4 +10,8 @@ python -m venv --system-site-packages $BASE/venv-trankit
 source $BASE/venv-trankit/bin/activate
 pip install -q trankit==1.1.2 --no-deps
 pip install -q "adapters${ADAPTERS_VERSION:+==$ADAPTERS_VERSION}" langid==1.1.6 sacremoses sentencepiece protobuf
+# transformers 4.x imports `kernels` if present; the module's copy needs a newer huggingface_hub than transformers 4.x
+# allows, so shadow it in the venv with a version that works with the installed huggingface_hub
+HFH=$(python -c "import importlib.metadata as m; print(m.version('huggingface_hub'))")
+pip install -q kernels "huggingface_hub==$HFH"
 python -c "import torch, transformers, adapters, trankit; print('torch', torch.__version__, '| transformers', transformers.__version__, '| adapters', adapters.__version__, '| trankit ok')"

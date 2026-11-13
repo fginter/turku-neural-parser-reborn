@@ -1,14 +1,14 @@
 #!/bin/bash
-#SBATCH --job-name=udmono_clitest
+#SBATCH --job-name=udmono_gate_full
 #SBATCH --account=project_2002820
 #SBATCH --partition=gpumedium
 #SBATCH --gres=gpu:gh200:1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --time=00:30:00
-#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/cli
+#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%j.out
-# cli branch: merge-gate checks run on wt/cli, plus tests/test_formats.py. A merge is done only when this prints GATE PASS.
+# cli branch: merge-gate checks plus tests/test_formats.py. A merge is done only when this prints GATE PASS.
 #  1) tests/test_mst.py  2) XLM-R-large overfit on 50 fr_gsd sentences (LAS >= 98, Words >= 99.5)
 #  3) fi_tdt dev raw text through the pipeline (fixed models), byte-identical to $BASE/reference/fi_tdt_dev.raw.conllu
 #     (update the reference only on purpose, when a merge is meant to change inference)  4) quick torture subset
