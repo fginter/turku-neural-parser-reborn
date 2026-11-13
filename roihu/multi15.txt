@@ -1,0 +1,16 @@
+# treebank code  (overnight generalization check, UD 2.5; one line per array task)
+UD_Arabic-PADT ar_padt
+UD_Chinese-GSD zh_gsd
+UD_Japanese-GSD ja_gsd
+UD_Korean-Kaist ko_kaist
+UD_German-GSD de_gsd
+UD_Czech-PDT cs_pdt
+UD_Turkish-IMST tr_imst
+UD_Hebrew-HTB he_htb
+UD_Hindi-HDTB hi_hdtb
+UD_Vietnamese-VTB vi_vtb
+UD_Basque-BDT eu_bdt
+UD_Tamil-TTB ta_ttb
+UD_Irish-IDT ga_idt
+UD_Italian-ISDT it_isdt
+UD_Ancient_Greek-PROIEL grc_proiel
