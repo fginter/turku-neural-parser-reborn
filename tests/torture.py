@@ -99,10 +99,14 @@ def cases(unk):
     c["html_code"] = "<div class=\"x\">if (a<b) { return a&&b; }</div>\nfor i in range(10): print(i)"
     c["repeated_newlines"] = "Lause.\n\n\n\n\n\n\n\n\n\nToinen." + "\n" * 5000 + "Kolmas."
     c["very_long_line_no_ws"] = ("abc,def;ghi:jkl!" * 4000)
+    # huge inputs: the segmenter labels slices of 200k chars; the parser caps sentence and token sizes
+    c["doc_1M_chars"] = ("Tämä on tavallinen lause, jossa on muutama sana. Toinen lause tulee perään! " * 13500)
+    c["token_1M_chars"] = "a" * 1_000_000
+    c["sents_300_tokens_of_10k"] = " ".join("b" * 10_000 for _ in range(300)) + "."
     return c
 
 
-def check(text, sents):
+def check(text, sents, need_text=True):
     """Invariant violations (list of strings) for pipeline output `sents` on input `text`."""
     errs = []
     f = io.StringIO()
@@ -125,7 +129,8 @@ def check(text, sents):
                 errs.append(f"sent {si}: newline in comment")
         tx = [c[len("# text = "):] for c in s.comments if c.startswith("# text = ")]
         if not tx:
-            errs.append(f"sent {si}: no # text")
+            if need_text:
+                errs.append(f"sent {si}: no # text")
         elif nows(tx[0]) != "".join(nows(t.form) for t in s.tokens):
             errs.append(f"sent {si}: # text != tokens")
         if not s.tokens:
@@ -170,11 +175,12 @@ def main():
         unk = unk_chars(seg_al.tok)
         print(f"\n##### models: {seg_dir} + {par_dir}\n<unk>-only chars found: {[hex(ord(c)) for c in unk]}", flush=True)
         cs = cases(unk)
-        # parser alone on huge gold-tokenized sentences (bypasses the segmenter's 300-token guard)
-        for n in (1000, 3000):
+        # parser alone on huge gold-tokenized sentences (bypasses the segmenter's 300-token guard): must be cut into
+        # chunks internally and come back as one valid sentence with every token
+        for n in (10_000, 100_000):
             toks = [Token(w, "_", [Word([str(i + 1), w] + ["_"] * 8)]) for i, w in
                     enumerate(("sana", "ja", "toinen", ",", "kolmas") * (n // 5))]
-            cs[f"parser_only_{n}_tokens"] = Sentence(["# text = x"], toks)
+            cs[f"parser_only_{n}_tokens"] = Sentence([], toks)
         bad = os.path.join(a.out, "invalid_utf8.txt")  # the CLI reads files: invalid UTF-8 / mixed encodings
         with open(bad, "wb") as fb:
             fb.write("Tämä on lause. ".encode("utf-8") + b"\xff\xfe\xc3(\x80 " + "Toinen.".encode("latin-1"))
@@ -192,11 +198,9 @@ def main():
                     errs = []
                 elif isinstance(text, Sentence):
                     out = parse_sentences(parser, par_al, [text])
-                    errs = []
-                    f = io.StringIO()
-                    write_conllu(out, f)
-                    f.seek(0)
-                    ude.load_conllu(f)
+                    errs = check("".join(t.form for t in text.tokens), out, need_text=False)
+                    if len(out) != 1 or len(out[0].tokens) != len(text.tokens):
+                        errs.append(f"expected 1 sentence with {len(text.tokens)} tokens, got {len(out)} sentences")
                 else:
                     sents = seg_train.segment_text(seg, seg_al, text)
                     out = parse_sentences(parser, par_al, sents)

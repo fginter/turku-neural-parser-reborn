@@ -25,10 +25,30 @@ def load_split(conllu):
     return text, char_labels(len(text), align(text, read_conllu(conllu)))
 
 
+SEG_SLICE_CHARS = 200_000  # guard: huge documents are labelled slice by slice (bounded memory)
+
+
+def slice_bounds(text, size=SEG_SLICE_CHARS):
+    """Cut points covering text in slices of <= size chars, preferring a blank line, then any whitespace, in the
+    last fifth of each slice; a hard cut only if there is none. No character is skipped."""
+    cuts, a, n = [0], 0, len(text)
+    while n - a > size:
+        lo, hi = a + size * 4 // 5, a + size
+        c = text.rfind("\n\n", lo, hi)
+        if c < 0:
+            c = next((i for i in range(hi - 1, lo - 1, -1) if text[i].isspace()), hi)
+        a = max(c, a + 1)
+        cuts.append(a)
+    return cuts + [n]
+
+
 def segment_text(model, aligner, text):
-    doc = prepare(RawDoc(text, aligner.tok))
-    lab = predict_doc(model, doc, aligner.prefix, aligner.suffix, aligner.tok.pad_token_id or 0,
-                      n_sub=model.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix))
+    n_sub = model.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix)
+    lab = bytearray()
+    cuts = slice_bounds(text)
+    for a, b in zip(cuts, cuts[1:]):
+        doc = prepare(RawDoc(text[a:b], aligner.tok))
+        lab += predict_doc(model, doc, aligner.prefix, aligner.suffix, aligner.tok.pad_token_id or 0, n_sub=n_sub)
     return to_conllu(text, decode(text, lab))
 
 

@@ -8,12 +8,16 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from . import mst
-from .conllu import Sentence, Token, Word
+from .conllu import DEPREL, HEAD, Sentence, Token, Word
 from .data import MAX_PARTS, SEP_CHAR, TASK_LEMMA, TASK_MWT, format_feats
 from .decoder import CharDecoder, Example
 
 
 MIX_GROUPS = ("tag", "parse", "dec")
+# Inference guards: inputs beyond these are force-cut, never dropped. Every input character stays in the output.
+MAX_SENT_TOKENS = 400   # longer sentences are parsed in chunks; chunk roots attach to the first chunk's root (dep)
+MAX_DEC_CHARS = 128     # longer tokens are not MWT-expanded and get lemma = form (char decoder cost ~ form length)
+MAX_BATCH_SUBS = 16384  # subword budget per inference batch (on top of the sentence count)
 
 
 def mlp(i, o, drop):
@@ -235,7 +239,7 @@ class UDModel(nn.Module):
         mexs, mpos = [], []
         for b, it in enumerate(items):
             for t in range(len(it.tok_forms)):
-                if is_mwt[b][t]:
+                if is_mwt[b][t] and len(it.tok_forms[t]) <= MAX_DEC_CHARS:
                     mexs.append(Example(self.task_mwt, [], it.tok_forms[t], None, b * T + t))
                     mpos.append((b, t))
         expansions = {}
@@ -277,12 +281,16 @@ class UDModel(nn.Module):
         feats = [[{n: V.feats[n].itos[fl[k][b][i]] for k, n in enumerate(names) if fl[k][b][i] > 0}
                   for i in range(len(word_tok[b]))] for b in range(B)]
         flat_wv = wvs["dec"].reshape(-1, self.d)
-        lexs = []
+        lexs, long_forms = [], []
         for b in range(B):
             for i, f in enumerate(word_forms[b]):
+                if len(f) > MAX_DEC_CHARS:  # guard: lemma = form, no decoding
+                    long_forms.append(f)
+                    continue
                 tags = V.tag_ids(V.upos.itos[upos[b][i]], feats[b][i]) if use_tags else []
                 lexs.append(Example(self.task_lemma, tags, f, None, b * W + i if use_vec else -1))
-        lemmas = iter(self.dec.generate(lexs, flat_wv))
+        gen = iter(self.dec.generate(lexs, flat_wv))
+        lemmas = iter([f if len(f) > MAX_DEC_CHARS else next(gen) for b in range(B) for f in word_forms[b]])
         out = []
         for b, it in enumerate(items):
             toks, wi = [], 0
@@ -299,6 +307,45 @@ class UDModel(nn.Module):
                     misc = "SpaceAfter=No" if not tok.space_after else "_"
                 toks.append(Token(tok.form, misc, ws))
             out.append(Sentence(it.sent.comments, toks))
+        return out
+
+    def predict_sentences(self, sents, aligner, batch_size=64):
+        """Predict any list of token-level Sentences with the inference guards: sentences over MAX_SENT_TOKENS are
+        parsed in chunks and merged back into one sentence; batches are capped by sentence count and subwords."""
+        from .data import featurize
+        chunks, owner = [], []  # chunk Sentences and (sentence index, word offset unknown yet)
+        for si, s in enumerate(sents):
+            for k in range(0, max(1, len(s.tokens)), MAX_SENT_TOKENS):
+                chunks.append(Sentence(s.comments if k == 0 else [], s.tokens[k:k + MAX_SENT_TOKENS]))
+                owner.append(si)
+        items = [featurize(c, aligner, self.vocabs, gold=False) for c in chunks]
+        order = sorted(range(len(items)), key=lambda i: len(items[i].sub_ids))
+        pred = [None] * len(items)
+        batch, subs = [], 0
+        for i in order + [None]:
+            n = len(items[i].sub_ids) if i is not None else 0
+            if batch and (i is None or len(batch) >= batch_size or subs + n > MAX_BATCH_SUBS):
+                for j, p in zip(batch, self.predict([items[j] for j in batch], aligner)):
+                    pred[j] = p
+                batch, subs = [], 0
+            if i is not None:
+                batch.append(i)
+                subs += n
+        out = [None] * len(sents)
+        for ci, (si, p) in enumerate(zip(owner, pred)):
+            if out[si] is None:
+                out[si] = p
+                continue
+            merged = out[si]
+            off = sum(len(t.words) for t in merged.tokens)
+            root = next(i + 1 for i, w in enumerate(merged.words) if w.cols[HEAD] == "0")
+            for t in p.tokens:
+                for w in t.words:
+                    h = int(w.cols[HEAD])
+                    w.cols[HEAD] = str(root) if h == 0 else str(h + off)
+                    if h == 0:
+                        w.cols[DEPREL] = "dep"
+                merged.tokens.append(t)
         return out
 
     # ---- standalone lemmatizer API (no context) ----------------------------------------

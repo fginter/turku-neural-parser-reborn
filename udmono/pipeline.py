@@ -8,20 +8,14 @@ import torch
 from . import conll18_ud_eval as ude
 from . import seg_train
 from .conllu import write_conllu
-from .data import batches, featurize
 from .train import METRICS, load_model
 
 
 def parse_sentences(model, aligner, sents, batch_size=64):
     model.eval()
-    items = [featurize(s, aligner, model.vocabs, gold=False) for s in sents]
-    pred = [None] * len(items)
     dev = model.device
     with torch.no_grad(), torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
-        for idx in batches(items, batch_size, shuffle=False):
-            for i, p in zip(idx, model.predict([items[i] for i in idx], aligner)):
-                pred[i] = p
-    return pred
+        return model.predict_sentences(sents, aligner, batch_size)
 
 
 def main(argv=None):

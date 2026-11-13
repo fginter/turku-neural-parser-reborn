@@ -29,13 +29,9 @@ def evaluate_files(gold_path, sys_path):
 def predict_file(model, aligner, inp, outp, batch_size=64):
     model.eval()
     sents = read_conllu(inp)
-    items = [featurize(s, aligner, model.vocabs, gold=False) for s in sents]
-    pred = [None] * len(items)
     dev = model.device
     with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
-        for idx in batches(items, batch_size, shuffle=False):
-            for i, p in zip(idx, model.predict([items[i] for i in idx], aligner)):
-                pred[i] = p
+        pred = model.predict_sentences(sents, aligner, batch_size)
     write_conllu(pred, outp)
 
 
