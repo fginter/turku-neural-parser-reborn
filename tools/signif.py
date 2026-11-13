@@ -3,6 +3,8 @@
   python tools/signif.py pair --gold G.conllu --a A.conllu --b B.conllu [--names udmono trankit] [--boot 10000]
                               [--json out.json] [--label fi_tdt]
   python tools/signif.py wilcoxon out1.json out2.json ...      # across treebanks, per metric
+  python tools/signif.py table out1.json ... [--format latex|html] [--show score|delta] [--alpha 0.05]
+         # treebanks x metrics; light green = A significantly better, light red = significantly worse
 
 pair: paired bootstrap over GOLD sentences (Koehn 2004; Berg-Kirkpatrick et al. 2012). Every gold word, token and
 sentence span is credited to the gold sentence it starts in; every system item to the gold sentence its first
@@ -247,6 +249,50 @@ def wilcoxon(d):
     return n, wplus, min(1.0, math.erfc(z / math.sqrt(2)))
 
 
+TABLE_METRICS = ["Tokens", "Sentences", "Words", "UPOS", "UFeats", "Lemmas", "UAS", "LAS", "MLAS", "BLEX"]
+GREEN, RED = "#d9f2d9", "#f8d7d7"  # light green / light red
+
+
+def table(rs, metrics, fmt="latex", show="score", alpha=0.05):
+    """Treebank x metric table of system A; cell colour = significance of A vs B (paired bootstrap p < alpha)."""
+    na, nb = rs[0]["names"]
+    cell = lambda r, m: r["metrics"][m]["delta" if show == "delta" else "a"]
+    colour = lambda r, m: (None if r["metrics"][m]["p"] >= alpha else
+                           "g" if r["metrics"][m]["delta"] > 0 else "r")
+    fmtv = (lambda v: f"{v:+.2f}") if show == "delta" else (lambda v: f"{v:.2f}")
+    if fmt == "latex":
+        out = ["% \\usepackage[table]{xcolor}; \\definecolor{sigbetter}{HTML}{D9F2D9} \\definecolor{sigworse}{HTML}{F8D7D7}",
+               f"% {na} vs {nb}: green = {na} significantly better, red = significantly worse (paired bootstrap, "
+               f"p < {alpha})",
+               "\\begin{tabular}{l" + "r" * len(metrics) + "}", "\\toprule",
+               "Treebank & " + " & ".join(metrics) + " \\\\", "\\midrule"]
+        for r in rs:
+            cells = []
+            for m in metrics:
+                c = colour(r, m)
+                pre = {"g": "\\cellcolor{sigbetter}", "r": "\\cellcolor{sigworse}"}.get(c, "")
+                cells.append(pre + fmtv(cell(r, m)))
+            out.append(r["label"].replace("_", "\\_") + " & " + " & ".join(cells) + " \\\\")
+        out += ["\\bottomrule", "\\end{tabular}"]
+        return "\n".join(out)
+    rows = ["<table style='border-collapse:collapse;font-family:sans-serif;font-size:13px'>",
+            f"<caption style='text-align:left;padding:4px'>{na} vs {nb}: "
+            f"<span style='background:{GREEN}'>&nbsp;significantly better&nbsp;</span> "
+            f"<span style='background:{RED}'>&nbsp;significantly worse&nbsp;</span> (paired bootstrap, p &lt; {alpha})"
+            f"</caption>",
+            "<tr><th style='text-align:left;padding:3px 8px'>Treebank</th>"
+            + "".join(f"<th style='padding:3px 8px'>{m}</th>" for m in metrics) + "</tr>"]
+    for r in rs:
+        tds = []
+        for m in metrics:
+            bg = {"g": GREEN, "r": RED}.get(colour(r, m), "white")
+            tip = f"{na} {r['metrics'][m]['a']:.2f} / {nb} {r['metrics'][m]['b']:.2f}, p={r['metrics'][m]['p']:.4f}"
+            tds.append(f"<td style='background:{bg};text-align:right;padding:3px 8px' title='{tip}'>"
+                       f"{fmtv(cell(r, m))}</td>")
+        rows.append(f"<tr><td style='padding:3px 8px'>{r['label']}</td>" + "".join(tds) + "</tr>")
+    return "\n".join(rows + ["</table>"])
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -261,6 +307,12 @@ def main():
     p.add_argument("--json")
     w = sub.add_parser("wilcoxon")
     w.add_argument("files", nargs="+")
+    t = sub.add_parser("table")
+    t.add_argument("files", nargs="+")
+    t.add_argument("--format", choices=("latex", "html"), default="latex")
+    t.add_argument("--show", choices=("score", "delta"), default="score")
+    t.add_argument("--alpha", type=float, default=0.05)
+    t.add_argument("--metrics", nargs="+", default=TABLE_METRICS)
     a = ap.parse_args()
 
     if a.cmd == "pair":
@@ -285,6 +337,8 @@ def main():
         if a.json:
             with open(a.json, "w") as f:
                 json.dump(res, f, indent=1)
+    elif a.cmd == "table":
+        print(table([json.load(open(f)) for f in a.files], a.metrics, a.format, a.show, a.alpha))
     else:
         rs = [json.load(open(f)) for f in a.files]
         na, nb = rs[0]["names"]
