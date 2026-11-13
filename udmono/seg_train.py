@@ -2,6 +2,7 @@
 python -m udmono.seg_train --encoder FacebookAI/xlm-roberta-large --train X.conllu --dev Y.conllu --out DIR
 (the .txt next to each .conllu is the raw text)"""
 import argparse
+import logging
 import os
 import random
 import sys
@@ -25,6 +26,7 @@ def load_split(conllu):
     return text, char_labels(len(text), align(text, read_conllu(conllu)))
 
 
+log = logging.getLogger("udmono")
 SEG_SLICE_CHARS = 200_000  # guard: huge documents are labelled slice by slice (bounded memory)
 
 
@@ -46,6 +48,8 @@ def segment_text(model, aligner, text):
     n_sub = model.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix)
     lab = bytearray()
     cuts = slice_bounds(text)
+    if len(cuts) > 2:
+        log.warning("document of %d chars segmented in %d slices", len(text), len(cuts) - 1)
     for a, b in zip(cuts, cuts[1:]):
         doc = prepare(RawDoc(text[a:b], aligner.tok))
         lab += predict_doc(model, doc, aligner.prefix, aligner.suffix, aligner.tok.pad_token_id or 0, n_sub=n_sub)

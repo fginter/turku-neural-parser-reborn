@@ -1,5 +1,6 @@
 """Monolithic UD model: encoder (+LoRA) -> token vectors -> MWT -> word vectors ->
 tagger / biaffine parser / seq2seq lemmatizer."""
+import logging
 import random
 
 import numpy as np
@@ -18,6 +19,8 @@ MIX_GROUPS = ("tag", "parse", "dec")
 MAX_SENT_TOKENS = 400   # longer sentences are parsed in chunks; chunk roots attach to the first chunk's root (dep)
 MAX_DEC_CHARS = 128     # longer tokens are not MWT-expanded and get lemma = form (char decoder cost ~ form length)
 MAX_BATCH_SUBS = 16384  # subword budget per inference batch (on top of the sentence count)
+GUARD_COUNTS = {"sent_chunked": 0, "long_form_no_mwt": 0, "long_form_lemma_copy": 0}  # how often guards fired
+log = logging.getLogger("udmono")
 
 
 def mlp(i, o, drop):
@@ -239,6 +242,8 @@ class UDModel(nn.Module):
         mexs, mpos = [], []
         for b, it in enumerate(items):
             for t in range(len(it.tok_forms)):
+                if is_mwt[b][t] and len(it.tok_forms[t]) > MAX_DEC_CHARS:
+                    GUARD_COUNTS["long_form_no_mwt"] += 1
                 if is_mwt[b][t] and len(it.tok_forms[t]) <= MAX_DEC_CHARS:
                     mexs.append(Example(self.task_mwt, [], it.tok_forms[t], None, b * T + t))
                     mpos.append((b, t))
@@ -285,6 +290,7 @@ class UDModel(nn.Module):
         for b in range(B):
             for i, f in enumerate(word_forms[b]):
                 if len(f) > MAX_DEC_CHARS:  # guard: lemma = form, no decoding
+                    GUARD_COUNTS["long_form_lemma_copy"] += 1
                     long_forms.append(f)
                     continue
                 tags = V.tag_ids(V.upos.itos[upos[b][i]], feats[b][i]) if use_tags else []
@@ -315,6 +321,9 @@ class UDModel(nn.Module):
         from .data import featurize
         chunks, owner = [], []  # chunk Sentences and (sentence index, word offset unknown yet)
         for si, s in enumerate(sents):
+            if len(s.tokens) > MAX_SENT_TOKENS:
+                GUARD_COUNTS["sent_chunked"] += 1
+                log.warning("sentence %d has %d tokens; parsed in chunks of %d", si, len(s.tokens), MAX_SENT_TOKENS)
             for k in range(0, max(1, len(s.tokens)), MAX_SENT_TOKENS):
                 chunks.append(Sentence(s.comments if k == 0 else [], s.tokens[k:k + MAX_SENT_TOKENS]))
                 owner.append(si)

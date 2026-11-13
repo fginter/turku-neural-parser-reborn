@@ -9,7 +9,10 @@ reason. Invariants:
   - `# text` equals the sentence's token span from the input with whitespace collapsed
 """
 import argparse
+import faulthandler
 import io
+import logging
+import resource
 import os
 import signal
 import sys
@@ -21,6 +24,8 @@ import torch
 
 from udmono import conll18_ud_eval as ude
 from udmono import seg_train
+from udmono import model as udmodel
+from udmono import segment as udseg
 from udmono.conllu import Sentence, Token, Word, write_conllu
 from udmono.pipeline import parse_sentences
 from udmono.train import load_model
@@ -30,6 +35,14 @@ UPOS = set("ADJ ADP ADV AUX CCONJ DET INTJ NOUN NUM PART PRON PROPN PUNCT SCONJ 
 
 def nows(s):
     return "".join(s.split())
+
+
+def preview(x):
+    if isinstance(x, Sentence):
+        return f"<Sentence of {len(x.tokens)} tokens>"
+    if isinstance(x, tuple):
+        return f"<file {x[1]}>"
+    return repr(x[:60]) + (f"... ({len(x)} chars)" if len(x) > 60 else "")
 
 
 def unk_chars(tok, n=12):
@@ -164,6 +177,9 @@ def main():
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     os.makedirs(a.out, exist_ok=True)
 
+    logging.basicConfig(level=logging.WARNING, format="  [%(levelname)s %(name)s] %(message)s", stream=sys.stdout)
+    faulthandler.enable()
+
     def on_alarm(*_):
         raise Timeout()
     signal.signal(signal.SIGALRM, on_alarm)
@@ -189,6 +205,14 @@ def main():
             if a.only and cname not in a.only:
                 continue
             status, why, t0 = "PASS", "", time.time()
+            stage, t_seg, t_par, out = "segment", 0.0, 0.0, []
+            for k in udmodel.GUARD_COUNTS:
+                udmodel.GUARD_COUNTS[k] = 0
+            udseg.FORCED_BREAKS[0] = 0
+            if dev.type == "cuda":
+                torch.cuda.reset_peak_memory_stats()
+            print(f"--- {name} {cname}: {preview(text)}", flush=True)
+            faulthandler.dump_traceback_later(a.budget * 4, exit=False)  # stack dump if it hangs
             signal.alarm(int(a.budget * 5))
             try:
                 if isinstance(text, tuple):  # whole CLI on a file
@@ -197,30 +221,48 @@ def main():
                                    "--output", os.path.join(a.out, f"{name}.{cname}.conllu")])
                     errs = []
                 elif isinstance(text, Sentence):
+                    stage = "parse"
+                    tp = time.time()
                     out = parse_sentences(parser, par_al, [text])
+                    t_par = time.time() - tp
                     errs = check("".join(t.form for t in text.tokens), out, need_text=False)
                     if len(out) != 1 or len(out[0].tokens) != len(text.tokens):
                         errs.append(f"expected 1 sentence with {len(text.tokens)} tokens, got {len(out)} sentences")
                 else:
+                    ts = time.time()
                     sents = seg_train.segment_text(seg, seg_al, text)
+                    t_seg = time.time() - ts
+                    stage = "parse"
+                    tp = time.time()
                     out = parse_sentences(parser, par_al, sents)
+                    t_par = time.time() - tp
                     errs = check(text, out)
                     with open(os.path.join(a.out, f"{name}.{cname}.conllu"), "w", encoding="utf-8") as fo:
                         write_conllu(out, fo)
                 if errs:
                     status, why = "FAIL", " | ".join(errs[:3])
             except Timeout:
-                status, why = "CRASH", f"aborted after {a.budget * 5:.0f}s"
+                status, why = "CRASH", f"aborted after {a.budget * 5:.0f}s in {stage}"
             except Exception as e:  # noqa: BLE001
-                status, why = "CRASH", f"{type(e).__name__}: {e}"[:300]
+                status, why = "CRASH", f"in {stage}: {type(e).__name__}: {e}"[:300]
                 traceback.print_exc()
             finally:
                 signal.alarm(0)
+                faulthandler.cancel_dump_traceback_later()
             dt = time.time() - t0
             if status == "PASS" and dt > a.budget:
                 status, why = "SLOW", ""
             n_in = len(text.tokens) if isinstance(text, Sentence) else 0 if isinstance(text, tuple) else len(text)
-            line = f"{status:5s} {name:22s} {cname:26s} in={n_in:7d} {dt:7.1f}s {why}"
+            gpu = torch.cuda.max_memory_allocated() / 2**30 if dev.type == "cuda" else 0.0
+            rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20
+            n_tok = sum(len(x.tokens) for x in out if x)
+            n_w = sum(len(x.words) for x in out if x)
+            mx = max((len(x.tokens) for x in out if x), default=0)
+            g = udmodel.GUARD_COUNTS
+            line = (f"{status:5s} {name:22s} {cname:26s} in={n_in:8d} {dt:6.1f}s (seg {t_seg:5.1f} parse {t_par:5.1f}) "
+                    f"sents={len(out)} toks={n_tok} words={n_w} maxtoks={mx} gpu={gpu:.1f}G rss_max={rss:.1f}G "
+                    f"guards: forced_breaks={udseg.FORCED_BREAKS[0]} chunked={g['sent_chunked']} "
+                    f"no_mwt={g['long_form_no_mwt']} lemma_copy={g['long_form_lemma_copy']} {why}")
             print(line, flush=True)
             summary.append(line)
             if dev.type == "cuda":

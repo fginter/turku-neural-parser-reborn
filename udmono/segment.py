@@ -7,6 +7,7 @@ from .conllu import Sentence, Token, Word
 from .rawtext import O, S, T, RawDoc, is_cjk, ws_types
 
 N_CHAR_BUCKETS = 16384
+FORCED_BREAKS = [0]  # sentence breaks forced by decode()'s max_tokens guard
 POS_ALONE, POS_FIRST, POS_INSIDE, POS_LAST, POS_OUT = range(5)  # char position in its subword; OUT = whitespace
 
 
@@ -149,6 +150,8 @@ def decode(text, lab, max_tokens=300):
             if e > start:
                 cur.append((start, e))
             start = None
+            if len(cur) >= max_tokens:
+                FORCED_BREAKS[0] += 1
             if (lab[i] == S or len(cur) >= max_tokens) and cur:
                 sents.append(cur)
                 cur = []
