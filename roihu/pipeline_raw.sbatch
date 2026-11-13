@@ -11,7 +11,7 @@
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/segmenter
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%A_%a.out
 # End-to-end raw text on UD 2.5 dev: *-ud-dev.txt -> segmenter -> per-token parser -> conll18 eval (all metrics).
-# Task from SLURM_ARRAY_TASK_ID, or TASK when run with bash from roihu/pipeline_raw_fi.sbatch.
+# Task from SLURM_ARRAY_TASK_ID, or TASK when run with bash from roihu/pipeline_raw_fi*.sbatch; SPLIT=dev|test.
 set -euo pipefail
 BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}
 R=$BASE/data/ud-2.5/ud-treebanks-v2.5
@@ -24,9 +24,10 @@ esac
 module load python-pytorch
 source $BASE/venv/bin/activate
 export HF_HOME=$BASE/hf_cache TOKENIZERS_PARALLELISM=false
+SPLIT=${SPLIT:-dev}
 OUT=$RUNS/${CODE}_raw_s1
 mkdir -p $OUT
 echo "=== $(git rev-parse --abbrev-ref HEAD) $(git rev-parse --short HEAD) tb=$CODE node=$(hostname) start=$(date '+%F %T')"
-grep "FINAL dev" $RUNS/${CODE}_pertoken_s1/train.log | sed 's/^/GOLD-TOK parser: /'
+grep "FINAL $SPLIT" $RUNS/${CODE}_pertoken_s1/train.log | sed 's/^/GOLD-TOK parser: /'
 python -m udmono.pipeline --seg $RUNS/${CODE}_seg_s1 --parser $RUNS/${CODE}_pertoken_s1 \
-  --input $R/$TB/$CODE-ud-dev.txt --output $OUT/dev.raw.conllu --gold $R/$TB/$CODE-ud-dev.conllu
+  --input $R/$TB/$CODE-ud-$SPLIT.txt --output $OUT/$SPLIT.raw.conllu --gold $R/$TB/$CODE-ud-$SPLIT.conllu
