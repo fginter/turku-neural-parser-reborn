@@ -174,6 +174,20 @@ class Aligner:
         return ids, tok_subs
 
 
+    def units(self, forms):
+        """Subword-tokenize each unit (UD token) on its own, as Trankit does, so no subword is shared between
+        units. Returns (ids, unit_subs) like __call__."""
+        ids, unit_subs = [], []
+        for u in self.tok(list(forms), add_special_tokens=False)["input_ids"]:
+            if len(u) > self.k:  # junk guard: keep first k-1 and last
+                u = u[:self.k - 1] + u[-1:]
+            if not u:
+                u = [self.tok.unk_token_id or 0]
+            unit_subs.append(list(range(len(ids), len(ids) + len(u))))
+            ids.extend(u)
+        return ids, unit_subs
+
+
 # ---- featurization -----------------------------------------------------------------
 class Item:
     """One sentence, featurized. Gold fields are None at prediction time."""
@@ -185,9 +199,8 @@ class Item:
 def featurize(sent, aligner, vocabs, gold=True):
     it = Item()
     it.sent = sent
-    text, spans = sent.text_and_spans()
-    it.sub_ids, it.tok_subs = aligner(text, spans)
     it.tok_forms = [t.form for t in sent.tokens]
+    it.sub_ids, it.tok_subs = aligner.units(it.tok_forms)
     if not gold:
         return it
     it.mwt = [int(t.is_mwt) for t in sent.tokens]
