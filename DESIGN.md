@@ -41,6 +41,7 @@
 ## Training recipe (frozen)
 - AdamW; LoRA lr 5e-4 (full FT 3e-5); heads 1e-3; 5% warmup + linear decay; grad clip 1.0; bf16 on GPU.
 - Steps = 25·√(train words), clipped to [2000, 20000]. Equal loss weights, each loss normalized per word.
+- EMA of the trainable weights (LoRA + heads), decay 0.999; evals score and save the EMA weights.
 - Selection: dev mean(LAS, MLAS, BLEX) via the official script.
 - Planned for all-treebank runs: multilingual stage-1 adapter as initialization for small treebanks;
   regression gate against the previous release; Slurm array, idempotent and resumable.
@@ -83,3 +84,16 @@
 - Decisions are made on dev only. fi_tdt dev is harder than test: test LAS came out 0.35–0.7 above dev.
 - Stage-1 fi_tdt test (gold tok/sents, job 3035121): LAS 92.79 MLAS 87.51 BLEX 88.23 Lemmas 96.72, which beats
   Trankit-base (91.94/86.55/86.00/95.39) and is below Trankit-large (93.77/88.97/88.02/95.59), except on lemmas/BLEX.
+- **Subword tokenization per token, not per sentence (merged 2026-11-13).** Running-text tokenization lets one
+  subword span two UD tokens (`koira.` → `▁koira.`). Such words had LAS 39% vs 93% on fi_tdt dev. Tokenizing each
+  token separately, in a single pass, gives dev sel fi_tdt 90.60 (base 90.39) and fr_gsd 91.46 (base 91.06).
+  Lemmas are unchanged. It costs nothing on fi and is 12–40% slower on fr.
+  Rejected: a Trankit-style second encoder pass over the words of MWT sentences (about 1.6× slower, no gain on fr);
+  Trankit-sized parser heads (shared d→256 projection; neutral to slightly worse).
+- **EMA (adopted 2026-11-13).** Best dev sel, live → EMA: fi_tdt 90.67→90.76 / 90.70→90.75, fr_gsd 91.62→91.59 /
+  91.45→91.49, en_ewt 88.93→88.96 / 88.84→89.15 (mean +0.08). EMA is never clearly worse, peaks earlier, and costs
+  nothing at inference. Its big mid-training lead disappears as the LR decays.
+- **No task-gradient conflict.** The cosine between the lemma-decoder and parser gradients on the shared token vectors
+  stays at about 0.000–0.004 for the whole run (tagger vs parser: about +0.05 early). So loss balancing and gradient
+  surgery won't help. Late in training the parser's train loss goes to about 0, which inflates the other tasks' gradient ratios.
+- Run-to-run noise: identical configs differ by up to ±0.15 dev sel (not bit-reproducible); with seeds, about 0.1–0.3.

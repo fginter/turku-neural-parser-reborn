@@ -39,6 +39,32 @@ def predict_file(model, aligner, inp, outp, batch_size=64):
     write_conllu(pred, outp)
 
 
+TASK_GROUPS = {"parse": ("arc", "lab"), "tag": ("mwt", "upos", "xpos", "feats"), "lemma": ("lemma", "mwt_exp")}
+
+
+def grad_diag(losses, tv):
+    """Per task group, the gradient of its loss w.r.t. the shared token vectors (heads only, no encoder backward):
+    cosines between groups and norm ratios against parse."""
+    g = {}
+    for name, keys in TASK_GROUPS.items():
+        l = sum(losses[k] for k in keys if k in losses)
+        if torch.is_tensor(l) and l.requires_grad:
+            gr = torch.autograd.grad(l, tv, retain_graph=True, allow_unused=True)[0]
+            if gr is not None:
+                g[name] = gr.float().flatten()
+    out = {}
+    names = list(g)
+    for i in range(len(names)):
+        for j in range(i + 1, len(names)):
+            a, b = g[names[i]], g[names[j]]
+            out[f"cos_{names[i]}_{names[j]}"] = (a @ b / (a.norm() * b.norm()).clamp(min=1e-12)).item()
+    if "parse" in g:
+        for n in names:
+            if n != "parse":
+                out[f"norm_{n}/parse"] = (g[n].norm() / g["parse"].norm().clamp(min=1e-12)).item()
+    return out
+
+
 def save_model(model, out):
     os.makedirs(out, exist_ok=True)
     trainable = {n for n, p in model.named_parameters() if p.requires_grad}
@@ -82,6 +108,11 @@ def main(argv=None):
     ap.add_argument("--eval-every", type=int, default=0, help="0 = auto")
     ap.add_argument("--max-len", type=int, default=512)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--ema", type=float, default=0.999, help="EMA decay of trainable weights; evals score and save "
+                    "the EMA weights; 0 = off (live weights)")
+    ap.add_argument("--eval-live", action="store_true", help="with --ema, also score the live weights at every eval")
+    ap.add_argument("--grad-diag-every", type=int, default=0, help="log task-gradient cosines on token vectors every N "
+                    "steps; 0 = off")
     ap.add_argument("--overfit", type=int, default=0, help="debug: train and dev on first N train sentences")
     a = ap.parse_args(argv)
 
@@ -129,7 +160,18 @@ def main(argv=None):
         return (s + 1) / warm if s < warm else max(0.0, (max_steps - s) / max(1, max_steps - warm))
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda)
 
-    best, best_step, step, epoch, bad_steps = -1.0, 0, 0, 0, 0
+    ema = {n: q.detach().float().clone() for n, q in model.named_parameters() if q.requires_grad} if a.ema else None
+    ema_params = [(n, q) for n, q in model.named_parameters() if q.requires_grad]
+
+    def swap_ema():  # exchange live and EMA weights in place (call twice to restore)
+        with torch.no_grad():
+            for n, q in ema_params:
+                tmp = q.detach().float().clone()
+                q.copy_(ema[n])
+                ema[n] = tmp
+
+    best, best_step, best_kind, step, epoch, bad_steps = -1.0, 0, "", 0, 0, 0
+    best_by = {"live": -1.0, "ema": -1.0}
     t0 = time.time()
     run, gmax = {}, 0.0
     while step < max_steps:
@@ -143,6 +185,9 @@ def main(argv=None):
             with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
                 losses = model.loss([items[i] for i in idx], aligner, lex)
             loss = sum(losses.values())
+            diag = None
+            if a.grad_diag_every and step % a.grad_diag_every == 0 and torch.isfinite(loss) and model.mix_groups == ("all",):
+                diag = grad_diag(losses, model.last_tv)
             if not torch.isfinite(loss):
                 bad_steps += 1
                 p(f"step {step}: non-finite loss, skipping ({bad_steps})")
@@ -173,6 +218,13 @@ def main(argv=None):
             gmax = max(gmax, gn.item())
             opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
             step += 1
+            if ema is not None:
+                d = min(a.ema, (1 + step) / (10 + step))
+                with torch.no_grad():
+                    for n, q in ema_params:
+                        ema[n].mul_(d).add_(q.detach().float(), alpha=1 - d)
+            if diag:
+                p(f"GRAD step {step} " + " ".join(f"{k}={v:.3f}" for k, v in diag.items()))
             for k, v in losses.items():
                 run[k] = 0.98 * run.get(k, v.item()) + 0.02 * v.item()
             if step % 50 == 0:
@@ -180,20 +232,29 @@ def main(argv=None):
                   + f" gmax={gmax:.1f} {time.time() - t0:.0f}s")
                 gmax = 0.0
             if step % eval_every == 0 or step == max_steps:
-                pred = os.path.join(a.out, "dev.pred.conllu")
-                predict_file(model, aligner, dev_path, pred)
-                m = evaluate_files(dev_path, pred)
-                score = (m["LAS"] + m["MLAS"] + m["BLEX"]) / 3
-                p(f"EVAL step {step} " + " ".join(f"{k}={m[k]:.2f}" for k in METRICS) + f" sel={score:.2f}")
-                for g, mix in model.mix.items():
-                    p(f"  mix {g}: gamma={mix.gamma.item():.2f} w=" + " ".join(f"{x:.2f}" for x in mix.w.softmax(0).tolist()))
-                if score > best:
-                    best, best_step = score, step
-                    save_model(model, a.out)
-                    p(f"  saved best (sel={best:.2f})")
+                kinds = ("live",) if ema is None else ("live", "ema") if a.eval_live else ("ema",)
+                for kind in kinds:
+                    if kind == "ema":
+                        swap_ema()
+                    pred = os.path.join(a.out, "dev.pred.conllu")
+                    predict_file(model, aligner, dev_path, pred)
+                    m = evaluate_files(dev_path, pred)
+                    score = (m["LAS"] + m["MLAS"] + m["BLEX"]) / 3
+                    tag = "EVAL" if kind == "live" else "EVAL-EMA"
+                    p(f"{tag} step {step} " + " ".join(f"{k}={m[k]:.2f}" for k in METRICS) + f" sel={score:.2f}")
+                    if kind == kinds[0]:
+                        for g, mix in model.mix.items():
+                            p(f"  mix {g}: gamma={mix.gamma.item():.2f} w=" + " ".join(f"{x:.2f}" for x in mix.w.softmax(0).tolist()))
+                    best_by[kind] = max(best_by[kind], score)
+                    if score > best:
+                        best, best_step, best_kind = score, step, kind
+                        save_model(model, a.out)
+                        p(f"  saved best (sel={best:.2f}, {kind})")
+                    if kind == "ema":
+                        swap_ema()
         epoch += 1
 
-    p(f"done. best sel={best:.2f} at step {best_step}")
+    p(f"done. best sel={best:.2f} at step {best_step} ({best_kind}); best live={best_by['live']:.2f} ema={best_by['ema']:.2f}")
     model, aligner = load_model(a.out, dev)
     final = {}
     for split, path in [("dev", dev_path), ("test", a.test)]:
