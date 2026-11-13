@@ -240,14 +240,18 @@ class UDModel(nn.Module):
         flat_tv = tvs["dec"].reshape(-1, self.d)
         is_mwt = self.mwt(tvs["tag"]).argmax(-1).tolist()
         mexs, mpos = [], []
+        expansions = {}
         for b, it in enumerate(items):
+            given = getattr(it, "given_words", None)
+            if given is not None:  # the input's word split is kept: no MWT detection or expansion
+                expansions.update({(b, t): g for t, g in enumerate(given) if g})
+                continue
             for t in range(len(it.tok_forms)):
                 if is_mwt[b][t] and len(it.tok_forms[t]) > MAX_DEC_CHARS:
                     GUARD_COUNTS["long_form_no_mwt"] += 1
                 if is_mwt[b][t] and len(it.tok_forms[t]) <= MAX_DEC_CHARS:
                     mexs.append(Example(self.task_mwt, [], it.tok_forms[t], None, b * T + t))
                     mpos.append((b, t))
-        expansions = {}
         for (b, t), s in zip(mpos, self.dec.generate(mexs, flat_tv)):
             parts = [p for p in s.split(SEP_CHAR) if p]
             if len(parts) >= 2:
@@ -308,16 +312,15 @@ class UDModel(nn.Module):
                                     V.xpos.itos[xpos[b][wi]], format_feats(feats[b][wi]),
                                     str(heads[b][wi]), V.deprel.itos[labs[b][wi]], "_", "_"]))
                     wi += 1
-                misc = tok.misc if tok.misc else "_"
-                if len(ws) == 1 and tok.is_mwt:  # gold MWT predicted as plain word: keep only SpaceAfter
-                    misc = "SpaceAfter=No" if not tok.space_after else "_"
+                misc = tok.misc if tok.misc else "_"  # token MISC is input metadata: always kept as is
                 toks.append(Token(tok.form, misc, ws))
             out.append(Sentence(it.sent.comments, toks))
         return out
 
-    def predict_sentences(self, sents, aligner, batch_size=64):
+    def predict_sentences(self, sents, aligner, batch_size=64, keep_words=False):
         """Predict any list of token-level Sentences with the inference guards: sentences over MAX_SENT_TOKENS are
-        parsed in chunks and merged back into one sentence; batches are capped by sentence count and subwords."""
+        parsed in chunks and merged back into one sentence; batches are capped by sentence count and subwords.
+        keep_words: use the sentences' own multiword-token splits instead of predicting them."""
         from .data import featurize
         chunks, owner = [], []  # chunk Sentences and (sentence index, word offset unknown yet)
         for si, s in enumerate(sents):
@@ -328,6 +331,9 @@ class UDModel(nn.Module):
                 chunks.append(Sentence(s.comments if k == 0 else [], s.tokens[k:k + MAX_SENT_TOKENS]))
                 owner.append(si)
         items = [featurize(c, aligner, self.vocabs, gold=False) for c in chunks]
+        if keep_words:
+            for it, c in zip(items, chunks):
+                it.given_words = [[w.form for w in t.words] if t.is_mwt else None for t in c.tokens]
         order = sorted(range(len(items)), key=lambda i: len(items[i].sub_ids))
         pred = [None] * len(items)
         batch, subs = [], 0

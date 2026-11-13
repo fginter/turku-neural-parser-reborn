@@ -193,7 +193,7 @@ class Item:
     """One sentence, featurized. Gold fields are None at prediction time."""
     __slots__ = ("sent", "sub_ids", "tok_subs", "tok_forms", "mwt", "mwt_target",
                  "word_tok", "word_part", "word_forms", "upos", "xpos", "feats", "head",
-                 "deprel", "lemma")
+                 "deprel", "lemma", "given_words")
 
 
 def featurize(sent, aligner, vocabs, gold=True):
