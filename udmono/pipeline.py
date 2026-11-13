@@ -34,17 +34,27 @@ def main(argv=None):
     a = ap.parse_args(argv)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     text = open(a.input, encoding="utf-8").read()
-    t0 = time.time()
+    def now():
+        if dev.type == "cuda":
+            torch.cuda.synchronize()
+        return time.time()
+    t0 = now()
     seg, seg_al = seg_train.load_model(a.seg, dev)
+    t1 = now()
     sents = seg_train.segment_text(seg, seg_al, text)
+    t2 = now()
     del seg
-    t1 = time.time()
     parser, par_al = load_model(a.parser, dev)
+    t3 = now()
     pred = parse_sentences(parser, par_al, sents)
+    t4 = now()
     write_conllu(pred, a.output)
-    t2 = time.time()
-    print(f"chars={len(text)} sents={len(pred)} tokens={sum(len(s.tokens) for s in pred)} "
-          f"segment={t1 - t0:.0f}s parse={t2 - t1:.0f}s (incl. model loading)")
+    n_tok = sum(len(s.tokens) for s in pred)
+    run = (t2 - t1) + (t4 - t3)
+    print(f"chars={len(text)} sents={len(pred)} tokens={n_tok}")
+    print(f"TIME load seg={t1 - t0:.1f}s parser={t3 - t2:.1f}s | segment={t2 - t1:.1f}s "
+          f"({n_tok / (t2 - t1):.0f} tok/s) parse={t4 - t3:.1f}s ({n_tok / (t4 - t3):.0f} tok/s) | "
+          f"total excl. loading={run:.1f}s ({n_tok / run:.0f} tok/s, {len(text) / run:.0f} chars/s)")
     if a.gold:
         r = ude.evaluate(ude.load_conllu_file(a.gold), ude.load_conllu_file(a.output))
         m = {k: 100 * r[k].f1 for k in ["Sentences"] + METRICS}
