@@ -97,3 +97,10 @@
   stays at about 0.000–0.004 for the whole run (tagger vs parser: about +0.05 early). So loss balancing and gradient
   surgery won't help. Late in training the parser's train loss goes to about 0, which inflates the other tasks' gradient ratios.
 - Run-to-run noise: identical configs differ by up to ±0.15 dev sel (not bit-reproducible); with seeds, about 0.1–0.3.
+- **Inference guards + torture test (2026-11-13, job 3074459).** Caps: sentences > 400 tokens are parsed in chunks
+  and merged (chunk roots → first root, `dep`); tokens > 128 chars get no MWT expansion and lemma = form; ≤ 16k subwords
+  per batch; the segmenter labels documents in 200k-char slices; plus the existing 300-token forced sentence break and
+  16 subwords per token. `tests/torture.py`: 47 adversarial cases × fi/en/fr models gave 138/141 PASS. Every input
+  character was kept, outputs load in conll18_ud_eval, peak GPU memory was ≤ 7.0 GB and max RSS 5.8 GB. Examples: a
+  100k-token sentence in 7–11 s, a 1M-char document in 40 s, a 1M-char token in 4 s. The only failure is the CLI on an
+  invalid-UTF-8 file (strict decoding). Guarded output on fi_tdt dev is byte-identical to the unguarded output.
