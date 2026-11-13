@@ -17,5 +17,5 @@ pip install -q kernels "huggingface_hub==$HFH"
 # trankit's training pipeline imports AdamW from transformers (removed there); the same optimizer is in torch.
 # Inference doesn't use it, but the import runs on `import trankit`.
 TP=$(python -c "import importlib.util as u; print(u.find_spec('trankit').submodule_search_locations[0])")/tpipeline.py
-sed -i 's/^from transformers import AdamW, get_linear_schedule_with_warmup$/from torch.optim import AdamW  # patched: removed from transformers\nfrom transformers import get_linear_schedule_with_warmup/' $TP
+sed -i 's/^from transformers import AdamW, get_linear_schedule_with_warmup\(\r\?\)$/from torch.optim import AdamW  # patched: removed from transformers\1\nfrom transformers import get_linear_schedule_with_warmup\1/' $TP  # CRLF source
 python -c "import torch, transformers, adapters, trankit; print('torch', torch.__version__, '| transformers', transformers.__version__, '| adapters', adapters.__version__, '| trankit ok')"
