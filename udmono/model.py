@@ -23,6 +23,18 @@ GUARD_COUNTS = {"sent_chunked": 0, "long_form_no_mwt": 0, "long_form_lemma_copy"
 log = logging.getLogger("udmono")
 
 
+def smoothed_ce(logits, target, valid, eps):
+    """Cross-entropy with label smoothing spread over valid classes only (masked arc candidates excluded, which
+    F.cross_entropy's label_smoothing would include at -1e9). target -100 = ignore."""
+    if eps <= 0:
+        return F.cross_entropy(logits.flatten(0, 1), target.flatten(), ignore_index=-100)
+    logp = logits.log_softmax(-1)
+    keep = target != -100
+    nll = -logp.gather(-1, target.clamp(min=0).unsqueeze(-1)).squeeze(-1)
+    smooth = -(logp * valid).sum(-1) / valid.sum(-1).clamp(min=1)
+    return (((1 - eps) * nll + eps * smooth) * keep).sum() / keep.sum().clamp(min=1)
+
+
 def mlp(i, o, drop):
     return nn.Sequential(nn.Linear(i, o), nn.GELU(), nn.Dropout(drop))
 
@@ -72,10 +84,11 @@ class UDModel(nn.Module):
         self.feats = nn.Sequential(mlp(d, d, drop), nn.Linear(d, max(sum(self.feat_sizes), 1)))
         a, l = cfg.get("arc_dim", 512), cfg.get("lab_dim", 128)
         self.root = nn.Parameter(torch.randn(d) * 0.02)
-        self.arc_dep, self.arc_head = mlp(d, a, drop), mlp(d, a, drop)
+        hdrop = cfg.get("head_dropout", drop)
+        self.arc_dep, self.arc_head = mlp(d, a, hdrop), mlp(d, a, hdrop)
         self.arc_U = nn.Parameter(torch.zeros(a, a))
         self.arc_u = nn.Linear(a, 1, bias=False)
-        self.lab_dep, self.lab_head = mlp(d, l, drop), mlp(d, l, drop)
+        self.lab_dep, self.lab_head = mlp(d, l, hdrop), mlp(d, l, hdrop)
         self.lab_U = nn.Parameter(torch.zeros(len(vocabs.deprel), l, l))
         self.lab_lin = nn.Linear(2 * l, len(vocabs.deprel))
         self.dec = CharDecoder(vocabs, d)
@@ -92,11 +105,16 @@ class UDModel(nn.Module):
         dev = self.device
         maxc = self.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix)
         rows, where = [], []  # where[b] = list of (row, start)
+        p_mask = self.cfg.get("sub_mask", 0.0) if self.training else 0.0
+        mask_id = aligner.tok.mask_token_id
         for it in items:
             w = []
             for st in range(0, len(it.sub_ids), maxc):
                 w.append((len(rows), st))
-                rows.append(aligner.prefix + it.sub_ids[st:st + maxc] + aligner.suffix)
+                sub = it.sub_ids[st:st + maxc]
+                if p_mask > 0 and mask_id is not None:  # input subword dropout: replace with <mask>
+                    sub = [mask_id if random.random() < p_mask else x for x in sub]
+                rows.append(aligner.prefix + sub + aligner.suffix)
             where.append(w)
         L = max(len(r) for r in rows)
         pad_id = aligner.tok.pad_token_id or 0
@@ -188,9 +206,11 @@ class UDModel(nn.Module):
                                   for i, l in enumerate(fl)) / Fn
         arc, hv = self.arc_scores(wvs["parse"], wmask)
         heads = ign("head")
-        losses["arc"] = F.cross_entropy(arc.flatten(0, 1), heads.flatten(), ignore_index=-100)
+        ls = cfg.get("label_smoothing", 0.0)
+        losses["arc"] = smoothed_ce(arc, heads, arc > -1e8, ls)
         lab = self.lab_scores(wvs["parse"], hv, heads.clamp(min=0))
-        losses["lab"] = F.cross_entropy(lab.flatten(0, 1), ign("deprel").flatten(), ignore_index=-100)
+        losses["lab"] = F.cross_entropy(lab.flatten(0, 1), ign("deprel").flatten(), ignore_index=-100,
+                                        label_smoothing=ls)
         # decoder examples: lemmas (treebank + lexicon) and MWT expansions
         with torch.no_grad():
             pu = upos_l.argmax(-1).tolist()

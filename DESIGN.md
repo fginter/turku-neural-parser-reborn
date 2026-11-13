@@ -42,6 +42,8 @@
 - AdamW; LoRA lr 5e-4 (full FT 3e-5); heads 1e-3; 5% warmup + linear decay; grad clip 1.0; bf16 on GPU.
 - Steps = 25·√(train words), clipped to [2000, 20000]. Equal loss weights, each loss normalized per word.
 - EMA of the trainable weights (LoRA + heads), decay 0.999; evals score and save the EMA weights.
+- Regularization: 15% of input subwords replaced by <mask> in training; arc/label MLP dropout 0.33; label smoothing
+  0.1 on arc (over valid heads only) and label losses.
 - Selection: dev mean(LAS, MLAS, BLEX) via the official script.
 - Planned for all-treebank runs: multilingual stage-1 adapter as initialization for small treebanks;
   regression gate against the previous release; Slurm array, idempotent and resumable.
@@ -104,3 +106,7 @@
   character was kept, outputs load in conll18_ud_eval, peak GPU memory was ≤ 7.0 GB and max RSS 5.8 GB. Examples: a
   100k-token sentence in 7–11 s, a 1M-char document in 40 s, a 1M-char token in 4 s. The only failure is the CLI on an
   invalid-UTF-8 file (strict decoding). Guarded output on fi_tdt dev is byte-identical to the unguarded output.
+- **Regularization (adopted 2026-11-13, owner's call on fi_tdt evidence).** Without it the parser memorizes train
+  (train LAS 99.99 vs dev ~93.6). With it (sub-mask 0.15, head dropout 0.33, label smoothing 0.1): fi_tdt dev best
+  sel 90.79 / 91.21 vs 90.95 / 90.76 / 90.75 for the previous recipe. Mean +0.18 sel, LAS +0.27, Lemmas −0.12. Train LAS ends at ~99.1.
+  Not yet confirmed on other languages.
