@@ -1,0 +1,13 @@
+# mode treebank code seed   (dev comparison of FEATS heads; factored s1 baselines = runs/<code>_parser_s1, fi = fi_tdt_reg_s{1,2})
+bundle UD_Basque-BDT eu_bdt 1
+bundle UD_Basque-BDT eu_bdt 2
+factored UD_Basque-BDT eu_bdt 2
+bundle UD_Ancient_Greek-PROIEL grc_proiel 1
+bundle UD_Ancient_Greek-PROIEL grc_proiel 2
+factored UD_Ancient_Greek-PROIEL grc_proiel 2
+bundle UD_Turkish-IMST tr_imst 1
+bundle UD_Turkish-IMST tr_imst 2
+factored UD_Turkish-IMST tr_imst 2
+bundle UD_Finnish-TDT fi_tdt 1
+bundle UD_Finnish-TDT fi_tdt 2
+bundle UD_Czech-PDT cs_pdt 1
