@@ -7,7 +7,7 @@
 #SBATCH --mem=64G
 #SBATCH --time=08:00:00
 #SBATCH --array=1-12
-#SBATCH --dependency=afterok:__GATE__
+#SBATCH --dependency=afterok:3076972
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/feats-bundle
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%A_%a.out
 # FEATS head: whole-bundle vs factored, current recipe otherwise (per-token, EMA, regularization), UD 2.5 dev.
