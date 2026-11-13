@@ -1,0 +1,6 @@
+# variant code_dir treebank code seed  (one line per array task; '#' lines are not counted)
+# per-token = two-pass branch without the second pass; its en_ewt result equals twopass (en_ewt has no MWTs)
+pertoken wt/per-token UD_Finnish-TDT fi_tdt 1
+pertoken wt/per-token UD_Finnish-TDT fi_tdt 2
+pertoken wt/per-token UD_French-GSD fr_gsd 1
+pertoken wt/per-token UD_French-GSD fr_gsd 2

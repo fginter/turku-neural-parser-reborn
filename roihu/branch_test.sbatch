@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=00:40:00
-#SBATCH --array=1-2
+#SBATCH --array=3
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=logs/%x_%A_%a.out
 # Gate for exp_nov13: per branch worktree, MST test + tiny-encoder overfit (tests/run_tests.sh), then an
@@ -17,6 +17,7 @@ BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}
 case $SLURM_ARRAY_TASK_ID in
   1) WT=parser-heads ;;
   2) WT=two-pass ;;
+  3) WT=per-token ;;
 esac
 module load python-pytorch
 source $BASE/venv/bin/activate
