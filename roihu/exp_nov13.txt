@@ -1,0 +1,17 @@
+# variant code_dir treebank code seed  (one line per array task, in order; '#' lines are not counted)
+base turku-neural-parser-reborn UD_English-EWT en_ewt 1
+base turku-neural-parser-reborn UD_English-EWT en_ewt 2
+base turku-neural-parser-reborn UD_French-GSD fr_gsd 1
+base turku-neural-parser-reborn UD_French-GSD fr_gsd 2
+heads wt/parser-heads UD_Finnish-TDT fi_tdt 1
+heads wt/parser-heads UD_Finnish-TDT fi_tdt 2
+heads wt/parser-heads UD_English-EWT en_ewt 1
+heads wt/parser-heads UD_English-EWT en_ewt 2
+heads wt/parser-heads UD_French-GSD fr_gsd 1
+heads wt/parser-heads UD_French-GSD fr_gsd 2
+twopass wt/two-pass UD_Finnish-TDT fi_tdt 1
+twopass wt/two-pass UD_Finnish-TDT fi_tdt 2
+twopass wt/two-pass UD_English-EWT en_ewt 1
+twopass wt/two-pass UD_English-EWT en_ewt 2
+twopass wt/two-pass UD_French-GSD fr_gsd 1
+twopass wt/two-pass UD_French-GSD fr_gsd 2
