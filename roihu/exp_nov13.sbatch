@@ -7,6 +7,7 @@
 #SBATCH --mem=64G
 #SBATCH --time=04:00:00
 #SBATCH --array=1-16
+#SBATCH --dependency=afterok:3057098
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=logs/%x_%A_%a.out
 # Branch comparison on the dev sets of fi_tdt, en_ewt, fr_gsd (XLM-R-large + LoRA, frozen recipe, 2 seeds):
