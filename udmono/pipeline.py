@@ -1,6 +1,7 @@
 """Raw text -> CoNLL-U: segmenter (tokens, sentences) then the parser model (MWT expansion, tags, lemmas, trees).
 python -m udmono.pipeline --seg DIR --parser DIR --input text.txt --output out.conllu [--gold gold.conllu]"""
 import argparse
+import sys
 import time
 
 import torch
@@ -9,6 +10,22 @@ from . import conll18_ud_eval as ude
 from . import seg_train
 from .conllu import write_conllu
 from .train import METRICS, load_model
+
+
+def read_text(path, errors="strict"):
+    """Read UTF-8 input. strict: exit with the byte offset of the first invalid sequence; replace: U+FFFD per bad
+    byte, with a warning giving the count."""
+    data = open(path, "rb").read()
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        if errors == "strict":
+            sys.exit(f"udmono: {path}: invalid UTF-8 at byte {e.start} ({data[e.start:e.start + 4]!r}); "
+                     f"fix the input or use --encoding-errors replace")
+        text = data.decode("utf-8", errors="replace")
+        print(f"udmono: warning: {path}: {text.count(chr(0xFFFD)) - data.decode('utf-8', 'ignore').count(chr(0xFFFD))}"
+              f" invalid UTF-8 byte(s) replaced by U+FFFD", file=sys.stderr)
+        return text
 
 
 def parse_sentences(model, aligner, sents, batch_size=64):
@@ -25,9 +42,12 @@ def main(argv=None):
     ap.add_argument("--input", required=True)
     ap.add_argument("--output", required=True)
     ap.add_argument("--gold", help="score the output against this CoNLL-U")
+    ap.add_argument("--encoding-errors", choices=("strict", "replace"), default="strict",
+                    help="invalid UTF-8 in the input: strict = stop with an error (default); replace = substitute "
+                         "U+FFFD for each bad byte and carry on, for large unattended runs")
     a = ap.parse_args(argv)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    text = open(a.input, encoding="utf-8").read()
+    text = read_text(a.input, a.encoding_errors)
     def now():
         if dev.type == "cuda":
             torch.cuda.synchronize()

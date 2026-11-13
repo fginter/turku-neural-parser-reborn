@@ -200,7 +200,8 @@ def main():
         bad = os.path.join(a.out, "invalid_utf8.txt")  # the CLI reads files: invalid UTF-8 / mixed encodings
         with open(bad, "wb") as fb:
             fb.write("Tämä on lause. ".encode("utf-8") + b"\xff\xfe\xc3(\x80 " + "Toinen.".encode("latin-1"))
-        cs["cli_invalid_utf8_file"] = ("CLI", bad)
+        cs["cli_invalid_utf8_strict"] = ("CLI", bad, "strict")    # must stop with a clear message, not a traceback
+        cs["cli_invalid_utf8_replace"] = ("CLI", bad, "replace")  # must parse, bad bytes -> U+FFFD
         for cname, text in cs.items():
             if a.only and cname not in a.only:
                 continue
@@ -217,9 +218,22 @@ def main():
             try:
                 if isinstance(text, tuple):  # whole CLI on a file
                     from udmono import pipeline
-                    pipeline.main(["--seg", seg_dir, "--parser", par_dir, "--input", text[1],
-                                   "--output", os.path.join(a.out, f"{name}.{cname}.conllu")])
+                    outp = os.path.join(a.out, f"{name}.{cname}.conllu")
                     errs = []
+                    try:
+                        pipeline.main(["--seg", seg_dir, "--parser", par_dir, "--input", text[1], "--output", outp,
+                                       "--encoding-errors", text[2]])
+                        if text[2] == "strict":
+                            errs.append("strict mode did not stop on invalid UTF-8")
+                        else:
+                            got = open(outp, encoding="utf-8").read()
+                            if "\ufffd" not in got:
+                                errs.append("no U+FFFD in output")
+                    except SystemExit as e:
+                        if text[2] != "strict" or "invalid UTF-8 at byte" not in str(e.code):
+                            errs.append(f"unexpected exit: {e.code}")
+                        else:
+                            print(f"  strict exit message: {e.code}")
                 elif isinstance(text, Sentence):
                     stage = "parse"
                     tp = time.time()
