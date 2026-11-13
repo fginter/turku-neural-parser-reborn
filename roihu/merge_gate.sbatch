@@ -37,6 +37,6 @@ python tests/torture.py --out $OUT/torture --budget 60 --seg $RUNS/fi_tdt_seg_s1
   --only empty one_punct token_50k_letters emoji_token_1000 unk_sentence_tokens unk_only_document zero_width_only \
          odd_whitespace control_chars tabs_conllu_injection parser_only_10000_tokens cli_invalid_utf8_strict \
          cli_invalid_utf8_replace > $OUT/torture.log 2>&1
-grep -E "^(PASS|FAIL|CRASH|SLOW) " $OUT/torture.log | sed -n '/===== SUMMARY/,$p;' ; tail -1 $OUT/torture.log
+sed -n '/===== SUMMARY/,$p' $OUT/torture.log | cut -c1-200
 tail -1 $OUT/torture.log | grep -q " 0 not passed" || ok=0
 [ $ok = 1 ] && echo "GATE PASS" || echo "GATE FAIL"
