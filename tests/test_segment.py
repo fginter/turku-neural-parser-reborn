@@ -26,7 +26,7 @@ for d in sys.argv[1:]:
     # augmentation: labels stay aligned (every T/S char is non-space, sentence count only drops by merging)
     rng = random.Random(1)
     bad = 0
-    for _ in range(200):
+    for _ in range(2000):
         st = rng.randrange(len(text) - 3000)
         t, l = augment(text[st:st + 3000], lab[st:st + 3000], rng, p=1.0)
         bad += len(t) != len(l) or any(l[i] != O and t[i].isspace() for i in range(len(t)))

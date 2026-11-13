@@ -67,7 +67,8 @@ def augment(text, lab, rng, p=0.1):
                     t.insert(i + 1, "\n")
                     l.insert(i + 1, O)
     if rng.random() < p:  # drop sentence-final punctuation tokens
-        for i in range(len(t) - 1, 0, -1):
+        i = len(t) - 1
+        while i > 0:
             if l[i] == S and unicodedata.category(t[i]).startswith("P") and (l[i - 1] != O or t[i - 1].isspace()) \
                     and rng.random() < 0.5:
                 j = i - 1
@@ -76,6 +77,8 @@ def augment(text, lab, rng, p=0.1):
                 if j >= 0 and l[j] != O:
                     l[j] = S
                     del t[j + 1:i + 1], l[j + 1:i + 1]
+                    i = j
+            i -= 1
     if rng.random() < p:  # lowercase sentence starts
         for i in _sent_starts(t, l):
             lo = t[i].lower()

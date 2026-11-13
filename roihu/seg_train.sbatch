@@ -6,8 +6,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --time=03:00:00
-#SBATCH --array=1-3
-#SBATCH --dependency=afterok:3063820
+#SBATCH --array=3
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/segmenter
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%A_%a.out
 # Segmenter (seg LoRA adapter + char conv head) on UD 2.5 release .txt, selected on dev .txt Tokens/Sentences.
