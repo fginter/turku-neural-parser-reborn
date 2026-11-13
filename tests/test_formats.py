@@ -83,8 +83,9 @@ ok("conllu keep=misc: token MISC identical", [[t.misc or "_" for t in s.tokens] 
 ok("conllu keep=misc: valid", valid(out))
 full = ["words", "upos", "xpos", "feats", "lemma", "tree", "deps", "misc"]
 out = p.parse_conllu(gtxt, keep=full)
-same = all(wo.cols[1:10] == wg.cols[1:10] for so, sg in zip(out, gold) for wo, wg in zip(so.words, sg.words))
-ok("conllu keep=all: every word column equals input", same and [len(s.words) for s in out] == [len(s.words) for s in gold])
+o_str = p.to_string(out)
+ok("conllu keep=all: output byte-identical to input", o_str == gtxt,
+   "" if o_str == gtxt else next(f"first diff: {x!r} vs {y!r}" for x, y in zip(o_str.splitlines(), gtxt.splitlines()) if x != y))
 out = p.parse_conllu(gtxt, keep=["words"])
 ok("conllu keep=words: word split equals input", [[w.form for w in s.words] for s in out] == [[w.form for w in s.words] for s in gold])
 try:
