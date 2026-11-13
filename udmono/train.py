@@ -111,6 +111,10 @@ def main(argv=None):
     ap.add_argument("--ema", type=float, default=0.999, help="EMA decay of trainable weights; evals score and save "
                     "the EMA weights; 0 = off (live weights)")
     ap.add_argument("--eval-live", action="store_true", help="with --ema, also score the live weights at every eval")
+    ap.add_argument("--sub-mask", type=float, default=0.0, help="train: replace input subwords with <mask> at this rate")
+    ap.add_argument("--head-dropout", type=float, default=None, help="dropout of the arc/label MLPs (default: --dropout 0.2)")
+    ap.add_argument("--label-smoothing", type=float, default=0.0, help="on arc and label losses")
+    ap.add_argument("--train-eval", type=int, default=0, help="also score this many fixed train sentences at every eval")
     ap.add_argument("--grad-diag-every", type=int, default=0, help="log task-gradient cosines on token vectors every N "
                     "steps; 0 = off")
     ap.add_argument("--overfit", type=int, default=0, help="debug: train and dev on first N train sentences")
@@ -138,13 +142,19 @@ def main(argv=None):
         write_conllu(train_sents, dev_path)
     lexicon = read_lexicon(a.lexicon) if a.lexicon else []
     vocabs = Vocabs().build(train_sents, lexicon)
+    train_eval_path = None
+    if a.train_eval:  # fixed subset of train, for train-vs-dev curves
+        train_eval_path = os.path.join(a.out, "train_sub.conllu")
+        write_conllu(random.Random(0).sample(train_sents, min(a.train_eval, len(train_sents))), train_eval_path)
     items = [featurize(s, aligner, vocabs) for s in train_sents]
     n_words = sum(len(it.word_tok) for it in items)
     max_steps = a.max_steps or int(min(max(25 * math.sqrt(n_words), 2000), 20000))
     eval_every = a.eval_every or max(250, min(1000, max_steps // 20))
     lr_enc = a.lr_enc or (5e-4 if a.lora_r > 0 else 3e-5)
     cfg = {"encoder": a.encoder, "lora_r": a.lora_r, "max_len": a.max_len, "max_sub_per_token": 16,
-           "per_task_mix": a.per_task_mix}
+           "per_task_mix": a.per_task_mix, "sub_mask": a.sub_mask, "label_smoothing": a.label_smoothing}
+    if a.head_dropout is not None:
+        cfg["head_dropout"] = a.head_dropout
     p(f"train sents={len(items)} words={n_words} steps={max_steps} eval_every={eval_every} "
       f"upos={len(vocabs.upos)} xpos={len(vocabs.xpos)} deprel={len(vocabs.deprel)} feats={len(vocabs.feats)} "
       f"chars={len(vocabs.chars)} lexicon={len(lexicon)} device={dev}")
@@ -242,6 +252,12 @@ def main(argv=None):
                     score = (m["LAS"] + m["MLAS"] + m["BLEX"]) / 3
                     tag = "EVAL" if kind == "live" else "EVAL-EMA"
                     p(f"{tag} step {step} " + " ".join(f"{k}={m[k]:.2f}" for k in METRICS) + f" sel={score:.2f}")
+                    if kind == kinds[-1] and train_eval_path:
+                        tp = os.path.join(a.out, "train_sub.pred.conllu")
+                        predict_file(model, aligner, train_eval_path, tp)
+                        mt = evaluate_files(train_eval_path, tp)
+                        p(f"EVAL-TRAIN step {step} " + " ".join(f"{k}={mt[k]:.2f}" for k in METRICS)
+                          + f" sel={(mt['LAS'] + mt['MLAS'] + mt['BLEX']) / 3:.2f}")
                     if kind == kinds[0]:
                         for g, mix in model.mix.items():
                             p(f"  mix {g}: gamma={mix.gamma.item():.2f} w=" + " ".join(f"{x:.2f}" for x in mix.w.softmax(0).tolist()))
