@@ -1,0 +1,13 @@
+#!/bin/bash
+# One-time: Trankit 1.1.2 in its own venv on the GPU side (module python-pytorch), WITHOUT Trankit's torch<=2.0.1 pin
+# (no aarch64 CUDA build of torch 2.0.1 exists). Run from a normal shell on the GPU login node, not from Claude's
+# container:  bash roihu/trankit/setup.sh
+# Validity of this setup is checked by roihu/trankit/smoke.sbatch (must reproduce Trankit's published fi_tdt numbers).
+set -euo pipefail
+BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}
+module load python-pytorch
+python -m venv --system-site-packages $BASE/venv-trankit
+source $BASE/venv-trankit/bin/activate
+pip install -q trankit==1.1.2 --no-deps
+pip install -q "adapters${ADAPTERS_VERSION:+==$ADAPTERS_VERSION}" langid==1.1.6 sacremoses sentencepiece protobuf
+python -c "import torch, transformers, adapters, trankit; print('torch', torch.__version__, '| transformers', transformers.__version__, '| adapters', adapters.__version__, '| trankit ok')"
