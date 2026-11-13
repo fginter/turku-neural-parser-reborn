@@ -74,6 +74,12 @@
   full FT adds only about +0.35 on XLM-R-large and nothing on mmBERT. **Decision (owner): XLM-R-large + LoRA.**
   XLM-R-large runs as fast as mmBERT-base here (~0.32 s/step) because Finnish needs 20% fewer subwords.
   Lemmas hardly depend on the encoder. LoRA dev sel was still rising at the last step (+0.13 over the last 1000).
+- Per-task layer mix and longer training on fi_tdt (XLM-R-large LoRA, dev sel; jobs 3042993 and 3044776):
+  shared mix at 10k steps: 90.41/90.37; at 20k: 90.17; at 30k: 89.78. Per-task mix at 10k: 90.20; at 20k:
+  90.47 (s1) and 90.02 (s2); at 30k: 89.85. The seed spread of per-task mix at 20k is 0.45, so neither change
+  is a gain. 30k is clearly worse, and dev UFeats falls from 97.5 to 97.2, which looks like overfitting. The
+  learned per-task weights differ (parse peaks at layers 18–20, char decoder at 11–13) but are flat.
+  **Kept: shared mix, steps = 25·√words** (10k for fi_tdt).
 - Decisions are made on dev only. fi_tdt dev is harder than test: test LAS came out 0.35–0.7 above dev.
 - Stage-1 fi_tdt test (gold tok/sents, job 3035121): LAS 92.79 MLAS 87.51 BLEX 88.23 Lemmas 96.72, which beats
   Trankit-base (91.94/86.55/86.00/95.39) and is below Trankit-large (93.77/88.97/88.02/95.59), except on lemmas/BLEX.
