@@ -13,6 +13,7 @@ from udmono.rawtext import S, T, AlignError, RawDoc, align, char_labels, ws_type
 ap = argparse.ArgumentParser()
 ap.add_argument("root")
 ap.add_argument("--encoder", default="FacebookAI/xlm-roberta-large")
+ap.add_argument("--only", nargs="*", help="treebank dir names to check (default: all)")
 a = ap.parse_args()
 
 from transformers import AutoTokenizer
@@ -20,8 +21,10 @@ tok = AutoTokenizer.from_pretrained(a.encoder)
 
 n_ok = n_fail = 0
 print(f"{'treebank':32s} {'split':5s} {'chars':>9s} {'sents':>6s} {'tokens':>7s} {'nl_in_par':>9s} {'blank':>6s} "
-      f"{'S_noWS':>6s} {'S_punct':>7s} {'tok_in_sub':>10s} {'sub/char':>8s} {'max_tok_sub':>11s}")
+      f"{'S_noWS':>6s} {'S_punct':>7s} {'tok_ws':>6s} {'tok_in_sub':>10s} {'sub/char':>8s} {'max_tok_sub':>11s}")
 for tb in sorted(glob.glob(os.path.join(a.root, "UD_*"))):
+    if a.only and os.path.basename(tb) not in a.only:
+        continue
     for split in ("train", "dev"):
         cs = glob.glob(os.path.join(tb, f"*-ud-{split}.conllu"))
         if not cs:
@@ -44,13 +47,14 @@ for tb in sorted(glob.glob(os.path.join(a.root, "UD_*"))):
         lab = char_labels(len(text), spans)
         before, after = ws_types(text)
         n_tok = sum(len(s) for s in spans)
+        n_wrap = sum(1 for s in spans for a_, b_ in s if any(c.isspace() for c in text[a_:b_]))  # whitespace inside a token
         ends = [s[-1][1] - 1 for s in spans if s]
         s_nows = sum(1 for e in ends if after[e] == 0 and e + 1 < len(text))  # sentence end with no following space
         s_punct = sum(1 for e in ends if not text[e].isalnum())
         n_nl = text.count("\n")
         n_blank = text.count("\n\n")
         line = (f"{name:32s} {split:5s} {len(text):9d} {len(spans):6d} {n_tok:7d} {n_nl - 2 * n_blank:9d} {n_blank:6d} "
-                f"{100 * s_nows / max(1, len(ends)):6.1f} {100 * s_punct / max(1, len(ends)):7.1f}")
+                f"{100 * s_nows / max(1, len(ends)):6.1f} {100 * s_punct / max(1, len(ends)):7.1f} {n_wrap:6d}")
         if split == "dev":  # subword view: how often a token boundary falls inside a subword
             t0 = time.time()
             doc = RawDoc(text, tok)

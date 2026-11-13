@@ -36,6 +36,9 @@ def align(text, sents):
                 elif p < n and text[p] == form[i]:
                     i += 1
                     p += 1
+                elif 0 < i and p < n and text[p].isspace():  # line wrap inside a token (zh/ja: no spaces)
+                    while p < n and text[p].isspace():
+                        p += 1
                 else:
                     raise AlignError(_ctx(text, p, si, form))
             spans.append((a, p))
