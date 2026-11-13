@@ -48,7 +48,13 @@ def _sent_starts(text, lab):
     return out
 
 
-def augment(text, lab, rng, p=0.1):
+def punct_end_rate(text, lab):
+    """Share of sentence ends (S labels) whose last char is punctuation."""
+    ends = [i for i, x in enumerate(lab) if x == S]
+    return sum(1 for i in ends if unicodedata.category(text[i]).startswith("P")) / max(1, len(ends))
+
+
+def augment(text, lab, rng, p=0.1, drop_punct=True):
     """Noise for robustness beyond the benchmark layout; text and per-char labels stay aligned."""
     t, l = list(text), list(lab)
     if rng.random() < p:  # re-flow whitespace: unwrap, re-wrap at a random width, paragraph breaks
@@ -67,7 +73,7 @@ def augment(text, lab, rng, p=0.1):
                     t[i + 1] = "\n"
                     t.insert(i + 1, "\n")
                     l.insert(i + 1, O)
-    if rng.random() < p:  # drop sentence-final punctuation tokens
+    if rng.random() < p and drop_punct:  # drop sentence-final punctuation tokens (rng call kept: same stream)
         i = len(t) - 1
         while i > 0:
             if l[i] == S and unicodedata.category(t[i]).startswith("P") and (l[i - 1] != O or t[i - 1].isspace()) \
@@ -92,12 +98,12 @@ def augment(text, lab, rng, p=0.1):
     return "".join(t), bytes(l)
 
 
-def sample(text, lab, tok, n_sub, chars_per_sub, rng, p_aug=0.1, edge=2):
+def sample(text, lab, tok, n_sub, chars_per_sub, rng, p_aug=0.1, edge=2, drop_punct=True):
     """A random training window: slice the stream, augment, tokenize, cut to n_sub subwords.
     Returns (ids, feats, labels) with label -100 on chars of the first/last `edge` subwords (cut tokens)."""
     L = int(1.3 * n_sub * chars_per_sub) + 16
     st = rng.randrange(max(1, len(text) - L))
-    t, l = augment(text[st:st + L], lab[st:st + L], rng, p_aug)
+    t, l = augment(text[st:st + L], lab[st:st + L], rng, p_aug, drop_punct)
     doc = prepare(RawDoc(t, tok))
     if not doc.ids:
         return None

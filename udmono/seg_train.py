@@ -16,7 +16,7 @@ from . import conll18_ud_eval as ude
 from .conllu import read_conllu, write_conllu
 from .data import Aligner, load_json, save_json
 from .rawtext import RawDoc, align, char_labels
-from .segment import build_model, decode, predict_doc, prepare, sample, to_conllu
+from .segment import build_model, decode, predict_doc, prepare, punct_end_rate, sample, to_conllu
 
 SEG_METRICS = ["Tokens", "Sentences", "Words"]
 
@@ -100,6 +100,8 @@ def main(argv=None):
     ap.add_argument("--eval-every", type=int, default=500)
     ap.add_argument("--max-len", type=int, default=512)
     ap.add_argument("--p-aug", type=float, default=0.1)
+    ap.add_argument("--punct-drop-max-rate", type=float, default=0.95,
+                    help="punctuation-drop augmentation only if fewer train sentence ends are punctuated than this")
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args(argv)
 
@@ -122,6 +124,11 @@ def main(argv=None):
     chars_per_sub = min(50000, len(text)) / max(1, len(probe.ids))
     n_sub = a.max_len - len(aligner.prefix) - len(aligner.suffix)
     p(f"train chars={len(text)} chars/subword={chars_per_sub:.2f} window={n_sub} subwords device={dev}")
+    # dropping sentence-final punctuation teaches "a sentence may end without punctuation": only where the treebank
+    # itself does that; with nearly always punctuated ends it contradicts the treebank's convention (titles, verse)
+    pe = punct_end_rate(text, lab)
+    drop_punct = pe < a.punct_drop_max_rate
+    p(f"sentence ends with punctuation: {100 * pe:.1f}% -> punctuation-drop augmentation {'on' if drop_punct else 'off'}")
 
     cfg = {"encoder": a.encoder, "lora_r": a.lora_r, "max_len": a.max_len, "seg_dim": 256}
     model = build_model(cfg).to(dev)
@@ -141,7 +148,7 @@ def main(argv=None):
         model.train()
         batch = []
         while len(batch) < a.batch_size:
-            s = sample(text, lab, aligner.tok, n_sub, chars_per_sub, rng, a.p_aug)
+            s = sample(text, lab, aligner.tok, n_sub, chars_per_sub, rng, a.p_aug, drop_punct=drop_punct)
             if s:
                 batch.append(s)
         with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
