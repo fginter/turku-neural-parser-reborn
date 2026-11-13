@@ -7,7 +7,7 @@
 #SBATCH --mem=64G
 #SBATCH --time=01:00:00
 #SBATCH --array=2-3
-#SBATCH --dependency=afterok:EN_PARSER:3066857
+#SBATCH --dependency=afterok:3067025:3066857
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/segmenter
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%A_%a.out
 # End-to-end raw text on UD 2.5 dev: *-ud-dev.txt -> segmenter -> per-token parser -> conll18 eval (all metrics).
