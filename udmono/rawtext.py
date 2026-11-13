@@ -8,6 +8,13 @@ O, T, S = 0, 1, 2  # not a token end / token end / token end that also ends the 
 WS_NONE, WS_SPACE, WS_NEWLINE, WS_BLANK = 0, 1, 2, 3
 
 
+def is_cjk(ch):
+    """Chars of scripts written without spaces between words (CJK ideographs, kana, fullwidth forms, Thai...)."""
+    o = ord(ch)
+    return (0x2E80 <= o <= 0x9FFF or 0xF900 <= o <= 0xFAFF or 0xFF00 <= o <= 0xFFEF or 0x20000 <= o <= 0x3FFFF
+            or 0x0E00 <= o <= 0x0EFF or 0x1000 <= o <= 0x109F or 0x1780 <= o <= 0x17FF)
+
+
 class AlignError(ValueError):
     pass
 
@@ -92,17 +99,22 @@ class RawDoc:
     def __init__(self, text, tok, chunk=20000):
         self.text = text
         norm, nmap = [], []  # normalized chars and their positions in text
-        prev_ws = True
-        for i, ch in enumerate(text):
-            if ch.isspace():
-                if not prev_ws:
-                    norm.append(" ")
-                    nmap.append(i)
-                prev_ws = True
-            else:
-                norm.append(ch)
+        n = len(text)
+        i = 0
+        while i < n:
+            if not text[i].isspace():
+                norm.append(text[i])
                 nmap.append(i)
-                prev_ws = False
+                i += 1
+                continue
+            j = i
+            while j < n and text[j].isspace():
+                j += 1
+            # a run becomes one space, except a line wrap between CJK chars (zh/ja wrap without spaces)
+            if norm and j < n and not (text[i:j] == "\n" and is_cjk(text[i - 1]) and is_cjk(text[j])):
+                norm.append(" ")
+                nmap.append(i)
+            i = j
         norm = "".join(norm)
         ids, spans = [], []
         st = 0
