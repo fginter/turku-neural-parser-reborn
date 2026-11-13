@@ -12,7 +12,7 @@ copied to the next sentence. A blank line in the line formats, or a blank line i
 from .conllu import HEAD, MISC, Sentence, Token, Word
 
 FORMATS = ("text", "sentences", "tokenized", "conllu")
-KEEP = ("words", "upos", "xpos", "feats", "lemma", "tree", "misc")
+KEEP = ("words", "upos", "xpos", "feats", "lemma", "tree", "deps", "misc")
 _COL = {"upos": 3, "xpos": 4, "feats": 5, "lemma": 2}
 
 
@@ -142,6 +142,9 @@ def merge_kept(inp, pred, keep):
                         wb.cols[ci] = wa.cols[ci]
                 if "misc" in keep and b.is_mwt and wa.cols[MISC] != "_":
                     wb.cols[MISC] = wa.cols[MISC]
+        if "deps" in keep and aligned:  # enhanced graph refers to word ids: only with a 1:1 word alignment
+            for wa, wb in zip(s_in.words, s_out.words):
+                wb.cols[8] = wa.cols[8]
         if "tree" in keep and aligned:
             heads = [w.head for w in s_in.words]
             if _valid_tree(heads):

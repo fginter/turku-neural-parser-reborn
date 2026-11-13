@@ -81,7 +81,7 @@ ok("conllu keep=misc: comments identical", [s.comments for s in out] == [s.comme
 ok("conllu keep=misc: tokens identical", [[t.form for t in s.tokens] for s in out] == [[t.form for t in s.tokens] for s in gold])
 ok("conllu keep=misc: token MISC identical", [[t.misc or "_" for t in s.tokens] for s in out] == [[t.misc or "_" for t in s.tokens] for s in gold])
 ok("conllu keep=misc: valid", valid(out))
-full = ["words", "upos", "xpos", "feats", "lemma", "tree", "misc"]
+full = ["words", "upos", "xpos", "feats", "lemma", "tree", "deps", "misc"]
 out = p.parse_conllu(gtxt, keep=full)
 same = all(wo.cols[1:10] == wg.cols[1:10] for so, sg in zip(out, gold) for wo, wg in zip(so.words, sg.words))
 ok("conllu keep=all: every word column equals input", same and [len(s.words) for s in out] == [len(s.words) for s in gold])
