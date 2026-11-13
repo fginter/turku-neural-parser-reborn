@@ -107,9 +107,9 @@ def main(argv=None):
     ap.add_argument("--ema", type=float, default=0.999, help="EMA decay of trainable weights; evals score and save "
                     "the EMA weights; 0 = off (live weights)")
     ap.add_argument("--eval-live", action="store_true", help="with --ema, also score the live weights at every eval")
-    ap.add_argument("--sub-mask", type=float, default=0.0, help="train: replace input subwords with <mask> at this rate")
-    ap.add_argument("--head-dropout", type=float, default=None, help="dropout of the arc/label MLPs (default: --dropout 0.2)")
-    ap.add_argument("--label-smoothing", type=float, default=0.0, help="on arc and label losses")
+    ap.add_argument("--sub-mask", type=float, default=0.15, help="train: replace input subwords with <mask> at this rate")
+    ap.add_argument("--head-dropout", type=float, default=0.33, help="dropout of the arc/label MLPs")
+    ap.add_argument("--label-smoothing", type=float, default=0.1, help="on arc and label losses")
     ap.add_argument("--train-eval", type=int, default=0, help="also score this many fixed train sentences at every eval")
     ap.add_argument("--grad-diag-every", type=int, default=0, help="log task-gradient cosines on token vectors every N "
                     "steps; 0 = off")
