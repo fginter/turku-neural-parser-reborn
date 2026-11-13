@@ -24,8 +24,8 @@ OUT=$RUNS/${CODE}_raw_s1
 mkdir -p $OUT
 echo "=== $(git rev-parse --abbrev-ref HEAD) $(git rev-parse --short HEAD) tb=$CODE node=$(hostname) start=$(date '+%F %T')"
 for SPLIT in dev test; do
-  grep "FINAL $SPLIT" $RUNS/${CODE}_parser_s1/train.log | sed "s/^/GOLD-TOK $SPLIT parser: /"
-  grep "FINAL dev" $RUNS/${CODE}_seg_s1/seg_train.log | sed "s/^/SEG /"
+  grep "FINAL $SPLIT" $RUNS/${CODE}_parser_s1/train.log | sed "s/^/GOLD-TOK $SPLIT parser: /" || true
+  grep "FINAL dev" $RUNS/${CODE}_seg_s1/seg_train.log | sed "s/^/SEG /" || true
   python -m udmono.pipeline --seg $RUNS/${CODE}_seg_s1 --parser $RUNS/${CODE}_parser_s1 \
     --input $R/$TB/$CODE-ud-$SPLIT.txt --output $OUT/$SPLIT.raw.conllu --gold $R/$TB/$CODE-ud-$SPLIT.conllu \
     | sed "s/^RAW /RAW $SPLIT /"
