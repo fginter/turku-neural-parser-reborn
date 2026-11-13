@@ -7,7 +7,7 @@
 #SBATCH --mem=64G
 #SBATCH --time=01:00:00
 #SBATCH --array=1-15
-#SBATCH --dependency=aftercorr:__SEG__,aftercorr:__PARSE__
+#SBATCH --dependency=aftercorr:3075611,aftercorr:3075612
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/segmenter
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%A_%a.out
 # Raw text -> segmenter -> parser -> conll18 eval, on dev (for decisions) and test (final external check vs
