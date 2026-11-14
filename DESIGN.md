@@ -56,8 +56,24 @@
   transformers, no transformers at runtime), which is dropped.
 - Encoder access still goes through `UDModel.encode()` only, so the rest of the code does not depend on
   transformers internals.
-- `peft` is unchanged by this decision: needed for LoRA training; whether it stays at runtime or LoRA is merged
-  into the weights at export is still open.
+- `peft` stays at runtime too (owner, 2026-11-14): LoRA is not merged at export, because the per-treebank
+  adapters share one base encoder (see "Packaging and API").
+
+## Packaging and API (branch `api`, 2026-11-14)
+- **Packs.** A released model is a per-treebank pack: `parser.safetensors` + `seg.safetensors` (LoRA weights and
+  heads, fp32 as trained, ~170 MB), configs, vocabs and `meta.json` (UD version, license from the treebank README,
+  train size). The XLM-R-large base (2.2 GB) is downloaded once from the HF Hub. Packs come from a local directory
+  or a Hub model repo (`catalog.json` + one folder per treebank), downloaded per treebank on first use.
+- **One encoder, many adapters.** `packs.Store` loads the base once; every (treebank, stage) is a named peft
+  adapter on it, and switching treebank or stage is `set_adapter` (nothing copied or reloaded). Output is
+  byte-identical to loading the run directories separately (`tests/test_packs.py`, fi/en/fr UD 2.18, switching
+  fi→en→fr→fi). GPU memory with three treebanks loaded: 2.6 GB vs 4.4 GB for one treebank loaded the old way.
+- **Treebank codes only** (`fi_tdt`), no language-code defaults until a reviewed defaults table exists (owner,
+  2026-11-14); an unknown name lists the same-language candidates.
+- **Interfaces.** Python `Pipeline("fi_tdt")` / `.load()` / `treebank=` on every `parse_*`, returning a
+  `Document` (list of Sentences with `.conllu`); CLI `udmono parse|list|download`; web demo `space/app.py`
+  (Gradio, runs locally and as an HF Space on ZeroGPU), not part of the package (`[demo]` extra). The package
+  name `udmono` is a placeholder; the public name is open.
 
 ## Considered and parked
 - Longer left context: possible via windows, expected to help tagging/lemmas more than parsing; not a priority.

@@ -1,49 +1,56 @@
-# udmono — stage 1
+# udmono
 
-One monolithic UD model: encoder (+LoRA) → MWT detection/expansion → tagger (UPOS, XPOS, factored FEATS)
-→ biaffine parser (Chu–Liu–Edmonds, single root) → seq2seq lemmatizer with copy.
-Stage 1 = sentence level, **gold tokens** (forms + SpaceAfter from the input CoNLL-U); everything
-else, including multiword-token expansion, is predicted. Deps: `transformers>=5` (also at runtime) + `peft`.
+Raw text → CoNLL-U for Universal Dependencies treebanks: sentence splitting, tokenization, multiword-token
+expansion, UPOS/XPOS/FEATS, lemmas and dependency trees. One XLM-R-large encoder shared by all treebanks; each
+treebank adds a small LoRA adapter pack (~170 MB). Successor to the Turku Neural Parser. *(`udmono` is a working name.)*
 
-## Roihu
+Results (raw text, official CoNLL 2018 scorer, paired bootstrap per treebank + Wilcoxon over treebanks):
+- **vs Trankit-large, UD 2.5, 28 treebanks:** no significant loss on any tagging or parsing metric; LAS +0.88,
+  Lemmas +1.32, BLEX +1.92 on average.
+- **vs Stanza 1.15 treebank-matched models (transformer where available), UD 2.18, 27 treebanks:** LAS 25/27
+  wins (24 significant, no significant losses), mean +3.60; faster on GPU on every treebank.
+
+Details: `DESIGN.md` (decisions and findings), `STAGE2.md` (raw-text design), `docs/BASELINES.md` (comparisons).
+
+## Install
 
 ```bash
-cd /path/to/udmono            # this directory
-bash roihu/setup.sh           # once, on a login node: venv over python-pytorch + UD 2.5 (fi_tdt, en_ewt, fr_gsd)
-mkdir -p logs
-sbatch roihu/train.sbatch     # array 1-3 = TDT, EWT, GSD; mmBERT-base, LoRA r=32
-# variants: ENCODER=FacebookAI/xlm-roberta-large sbatch --export=ALL roihu/train.sbatch
-#           sbatch roihu/train.sbatch --lora-r 0      # full fine-tuning
+pip install -e .                 # torch, transformers>=5, peft, safetensors, huggingface_hub
+# Linux without a GPU: first  pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
 
-Outputs in `$BASE/runs/<encoder>/<treebank>/`: `train.log`, best checkpoint (`model.pt` = LoRA + heads
-only, `config.json`, `vocabs.json`), `dev/test.pred.conllu`, `scores.json` (official CoNLL 2018 eval, vendored).
+## Use
 
-Predict: `python -m udmono.predict --model RUNDIR --input x.conllu --output y.conllu [--eval]`
+Models are referred to by UD treebank code (`fi_tdt`, `en_ewt`, …). `--models` / `models=` is a local pack
+directory or a Hugging Face Hub repo (default `$UDMONO_MODELS`).
 
-## Design notes
+```bash
+udmono list --models packs
+udmono parse --models packs -t fi_tdt input.txt -o output.conllu
+udmono parse --models packs -t en_ewt -f conllu --keep misc,words < in.conllu > out.conllu
+```
+Input formats (`-f`): `text` (default; sentences and tokens predicted), `sentences` (one per line), `tokenized`
+(one sentence per line, space-separated tokens), `conllu` (tokens taken from the input).
 
-- **Subwords ↔ tokens:** the sentence text is rebuilt from tokens + SpaceAfter and tokenized once; subwords
-  map to tokens by character overlap, so tokenizer boundaries never have to match UD's. Token vector = mean of
-  overlapping subwords from a learned scalar mix of all layers. Junk guard: max 16 subwords per token
-  (the first 15 plus the last). Sequences longer than `--max-len` are encoded in chunks (no overlap yet; that's stage 2).
-- **Words:** word vector = token vector + "part k of MWT" embedding. MWT expansion is done by the same
-  char decoder as lemmatization, with a task token.
-- **Lemmatizer** (`decoder.py`): GRU pointer-generator with three-way output: generate | copy | copy-lowercased.
-  The lowercase-copy channel replaces a separate casing head (e.g. it lowercases Greek capitals never seen in training).
-  Conditioning is optional per example: `[task] [UPOS] [Feat=Val]… chars` + word vector or learned null.
-  Training randomly drops tags/vector and mixes predicted/gold tags, so all modes work at inference.
-  `--lexicon file.tsv` (form, lemma, upos, feats) adds context-free examples to every step
-  (decoder only, no encoder cost). Standalone: `model.lemmatize_words([(form, upos|None, feats|None)])`.
-- **Training:** AdamW, LoRA lr 5e-4 (3e-5 if full FT), heads 1e-3, 5% warmup + linear decay,
-  steps = 25·√(train words), clipped to [2000, 20000]; equal loss weights; dev eval with the official script;
-  selection on mean(LAS, MLAS, BLEX); non-finite losses are skipped (abort after 50).
+```python
+from udmono import Pipeline
+nlp = Pipeline(["fi_tdt", "en_ewt"], models="packs")     # one shared encoder in memory
+doc = nlp("Tämä on lause. Toinen lause.", treebank="fi_tdt")
+print(doc.conllu)
+for s in doc:
+    for w in s.words:
+        print(w.form, w.lemma, w.upos, w.head, w.deprel)
+nlp.parse_conllu(open("in.conllu").read(), keep=("misc",), treebank="en_ewt")
+```
 
-## Tested (CPU, tiny random ModernBERT)
-CLE matches brute force on 400 random graphs; overfitting 50 GSD sentences reaches Words 99.9 / Lemmas 99.4 /
-LAS 92 in 300 steps; LoRA, chunking, lexicon, junk-guard and standalone-lemmatizer paths all run.
-Not run: a real encoder (the sandbox couldn't reach the HF Hub), and the GPU path.
+Web demo (local, http://localhost:7860; also the HF Space): `pip install -e '.[demo]'` and
+`python space/app.py --models packs`. See `space/README.md`.
 
-## Gate
-Compare `scores.json` (test) with Trankit's published UD 2.5 numbers (Trankit-base = XLM-R-base) for the same treebanks.
-Note: Trankit's headline numbers are from raw text; with gold tokens we should be clearly above them.
+## Training and evaluation on Roihu (CSC)
+
+`bash roihu/setup.sh` once (venv over `module load python-pytorch`). Training is by Slurm arrays over a treebank
+list: segmenter (`udmono.seg_train`), parser (`udmono.train`), then raw-text evaluation (`udmono.pipeline`);
+see `roihu/ud218_{seg,parse,raw}.sbatch`. Runs go to `$BASE/runs/xlm-roberta-large/<code>_<tag>_{seg,parser,raw}`.
+Export runs as packs: `bash tools/export_packs.sh` (UD 2.18 build → `$BASE/packs/ud218`) or
+`python -m udmono.packs export --parser RUN --seg RUN --ud-dir UD_X-Y --ud-version 2.18 --out ROOT`.
+Tests: `python tests/test_mst.py`, `tests/run_tests.sh <UD_French-GSD dir>` (overfit), `roihu/test_packs.sbatch`.
