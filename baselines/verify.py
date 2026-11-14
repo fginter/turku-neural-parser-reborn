@@ -63,9 +63,27 @@ def check_hplt():
     return ok
 
 
+def check_udpipe2(tsv, ver):
+    """Second route: for each model id, the 11 numbers right after its "Raw text" cell, in document order."""
+    h = open(S + "udpipe2_models.html", encoding="utf-8").read()
+    found = re.findall(r">([a-z_]+-[a-z_]+-ud-" + re.escape(ver) + r"-\d+)(?:</span>)?</td>\s*<td[^>]*>Raw text</td>"
+                       + r"((?:\s*<td[^>]*>[^<]*</td>){11})", h)
+    src = {m: re.findall(r">([^<]*)</td>", cells) for m, cells in found}
+    cols = ["Words", "Sentences", "UPOS", "XPOS", "UFeats", "AllTags", "Lemmas", "UAS", "LAS", "MLAS", "BLEX"]
+    T = {r["model"]: [r[c] for c in cols] for r in rows("baselines/" + tsv)}
+    both = set(src) & set(T)
+    diff = sorted(m for m in both if src[m] != T[m])
+    empty_name = sum(1 for r in rows("baselines/" + tsv) if not r["treebank"])
+    ok = not diff and set(src) == set(T)
+    print(f"{tsv}: source {len(src)} rows, tsv {len(T)} rows, {11 * len(both)} values compared, mismatching rows "
+          f"{diff}, only in source {sorted(set(src) - set(T))}, only in tsv {sorted(set(T) - set(src))}, "
+          f"{empty_name} rows with no UD 2.5 treebank -> {'OK' if ok else 'FAIL'}")
+    return ok
+
+
 def joins(tblist):
     tbs = [l.split()[0] for l in open(tblist) if l.strip() and not l.startswith("#")]
-    for tsv in ("stanza_ud25.tsv", "stanza_ud212.tsv", "hplt_ud213.tsv"):
+    for tsv in ("stanza_ud25.tsv", "stanza_ud212.tsv", "hplt_ud213.tsv", "udpipe2_ud26.tsv", "udpipe2_ud215.tsv"):
         have = {r["treebank"] for r in rows("baselines/" + tsv)}
         print(f"{tsv}: {sum(t in have for t in tbs)}/{len(tbs)} of {tblist} joined; "
               f"missing {[t for t in tbs if t not in have]}")
@@ -75,5 +93,7 @@ if __name__ == "__main__":
     ok = check_stanza("stanza_v100performance.html", "stanza_ud25.tsv", False)
     ok &= check_stanza("stanza_performance_1.5.1_ud2.12.html", "stanza_ud212.tsv", True)
     ok &= check_hplt()
+    ok &= check_udpipe2("udpipe2_ud26.tsv", "2.6")
+    ok &= check_udpipe2("udpipe2_ud215.tsv", "2.15")
     joins(sys.argv[1] if len(sys.argv) > 1 else "roihu/final28.txt")
     sys.exit(0 if ok else 1)

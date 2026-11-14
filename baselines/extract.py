@@ -84,7 +84,39 @@ def hplt():
                                            "source"], out)
 
 
+UD25 = "/scratch/project_2000539/filip/tnpp-reborn/data/ud-2.5/ud-treebanks-v2.5"
+UDPIPE2_COLS = {"Words": "Words", "Sents": "Sentences", "UPOS": "UPOS", "XPOS": "XPOS", "UFeats": "UFeats",
+                "AllTags": "AllTags", "Lemma": "Lemmas", "UAS": "UAS", "LAS": "LAS", "MLAS": "MLAS", "BLEX": "BLEX"}
+
+
+def udpipe2(release, out_name):
+    """UDPipe 2 models page, the "Raw text" rows of the table for one release (e.g. "2.6-200830"). The page reports
+    no Tokens or CLAS. treebank = the UD 2.5 directory whose lowercased name equals the model prefix, else empty."""
+    h = open(f"{SRC}/udpipe2_models.html", encoding="utf-8").read()
+    ud_names = {d[3:].lower(): d for d in os.listdir(UD25) if d.startswith("UD_")}
+    src = (f"https://ufal.mff.cuni.cz/udpipe/2/models, Model Performance table of the UD {release.split('-')[0]} "
+           f"models, Raw text rows (snapshot baselines/sources/udpipe2_models.html, 2026-11-14)")
+    out = []
+    for t in re.findall(r"<table.*?</table>", h, re.S):
+        head = re.findall(r"<th[^>]*>(.*?)</th>", t)
+        if head[:2] != ["Model", "Mode"] or f"-ud-{release}" not in t:
+            continue
+        assert set(head[2:]) == set(UDPIPE2_COLS), head
+        for tr in re.findall(r"<tr>(.*?)</tr>", t, re.S):
+            cells = [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+            if not cells or cells[1] != "Raw text":
+                continue
+            model = cells[0]
+            prefix = model.split(f"-ud-{release.split('-')[0]}-")[0]
+            vals = dict(zip((UDPIPE2_COLS[c] for c in head[2:]), cells[2:]))
+            out.append([ud_names.get(prefix, ""), model, "udpipe2", f"UD {release}, raw text"]
+                       + [vals.get(m, "") for m in M13] + [src])
+    write_tsv(f"baselines/{out_name}", ["treebank", "model", "system", "version"] + M13 + ["source"], out)
+
+
 if __name__ == "__main__":
     stanza_v100()
     stanza_151()
     hplt()
+    udpipe2("2.6-200830", "udpipe2_ud26.tsv")
+    udpipe2("2.15-241121", "udpipe2_ud215.tsv")
