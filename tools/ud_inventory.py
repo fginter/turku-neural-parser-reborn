@@ -35,10 +35,17 @@ def readme(d, field):
 
 
 root = sys.argv[1]
+# directories not in the release repo list (written by roihu/setup_ud_release.sh) are old clones under a former repo
+# name (e.g. UD_Czech-PDT = UD_Czech-PDTC): left out
+repos = os.path.join(root, "..", "repos.txt")
+release = set(open(repos).read().split()) if os.path.exists(repos) else None
 cols = ["treebank", "code", "language", "train_sents", "train_words", "dev_sents", "dev_words", "test_sents",
         "test_words", "withheld", "license", "genre", "lemmas", "features"]
 print("\t".join(cols))
 for d in sorted(glob.glob(os.path.join(root, "UD_*"))):
+    if release is not None and os.path.basename(d) not in release:
+        print(f"skip {os.path.basename(d)}: not in {repos}", file=sys.stderr)
+        continue
     files = {sp: (glob.glob(os.path.join(d, f"*-ud-{sp}.conllu")) or [None])[0] for sp in ("train", "dev", "test")}
     any_f = next((f for f in files.values() if f), None)
     code = os.path.basename(any_f).split("-ud-")[0] if any_f else ""
