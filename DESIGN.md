@@ -42,6 +42,8 @@
 - AdamW; LoRA lr 5e-4 (full FT 3e-5); heads 1e-3; 5% warmup + linear decay; grad clip 1.0; bf16 on GPU.
 - Steps = 25·√(train words), clipped to [2000, 20000]. Equal loss weights, each loss normalized per word.
 - EMA of the trainable weights (LoRA + heads), decay 0.999; evals score and save the EMA weights.
+- FEATS: one softmax over whole FEATS strings seen in training ("bundle"; --feats-mode factored = per feature).
+- Segmenter: punctuation-drop augmentation only if < 95% of train sentence ends are punctuated.
 - Regularization: 15% of input subwords replaced by <mask> in training; arc/label MLP dropout 0.33; label smoothing
   0.1 on arc (over valid heads only) and label losses.
 - Selection: dev mean(LAS, MLAS, BLEX) via the official script.
@@ -110,3 +112,11 @@
   (train LAS 99.99 vs dev ~93.6). With it (sub-mask 0.15, head dropout 0.33, label smoothing 0.1): fi_tdt dev best
   sel 90.79 / 91.21 vs 90.95 / 90.76 / 90.75 for the previous recipe. Mean +0.18 sel, LAS +0.27, Lemmas −0.12. Train LAS ends at ~99.1.
   Not yet confirmed on other languages.
+- **Whole-bundle FEATS (adopted 2026-11-14).** Per-feature softmaxes lost significantly to Trankit-large on test
+  UFeats for eu_bdt (−1.67), grc_proiel (−1.55) and cs_pdt (−0.48). Bundle vs factored on dev (mean of 2 seeds): UFeats eu
+  +1.79, grc +2.37, cs +0.62 (1 seed), fi +0.20, tr −0.44; MLAS follows; LAS and Lemmas within ±0.2. Bundle dev UFeats ≥
+  Trankit-L dev on all five. This matches the owner's earlier experience (predicting the whole bundle beats per-feature).
+- **Conditional punctuation-drop augmentation (adopted 2026-11-14).** Dropping sentence-final punctuation teaches
+  "a sentence may end unpunctuated". In treebanks whose ends are ~100% punctuated (ga_idt keeps titles and verse inside the
+  next sentence) this produced only spurious splits. Applied only if < 95% of train ends are punctuated. Dev Sentences
+  (2 seeds): ga +2.25 (99.5, Trankit-L 98.2), de +0.57, vi +0.38, fr +0.14, he 0. Old-recipe seed noise up to 2 points.

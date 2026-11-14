@@ -110,7 +110,7 @@ def main(argv=None):
     ap.add_argument("--sub-mask", type=float, default=0.15, help="train: replace input subwords with <mask> at this rate")
     ap.add_argument("--head-dropout", type=float, default=0.33, help="dropout of the arc/label MLPs")
     ap.add_argument("--label-smoothing", type=float, default=0.1, help="on arc and label losses")
-    ap.add_argument("--feats-mode", choices=("factored", "bundle"), default="factored",
+    ap.add_argument("--feats-mode", choices=("factored", "bundle"), default="bundle",
                     help="FEATS head: one softmax per feature, or one over whole FEATS strings seen in training")
     ap.add_argument("--train-eval", type=int, default=0, help="also score this many fixed train sentences at every eval")
     ap.add_argument("--grad-diag-every", type=int, default=0, help="log task-gradient cosines on token vectors every N "
