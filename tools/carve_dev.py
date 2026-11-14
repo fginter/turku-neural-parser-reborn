@@ -28,6 +28,7 @@ ap.add_argument("--c2t", default=os.path.join(os.environ.get("BASE", "/scratch/p
 ap.add_argument("--dry-run", action="store_true")
 ap.add_argument("--force", nargs="*", default=[])
 a = ap.parse_args()
+a.src, a.out = os.path.abspath(a.src), os.path.abspath(a.out)  # symlinks must not depend on the cwd
 
 
 def blocks(path):
@@ -105,6 +106,12 @@ def link_all(d, od, skip=()):
 
 repos = os.path.join(a.src, "..", "repos.txt")  # release repo list from roihu/setup_ud_release.sh
 release = set(open(repos).read().split()) if os.path.exists(repos) else None
+if not a.dry_run:  # fail before writing anything if the release tool cannot run (e.g. a containerized python's perl)
+    r = subprocess.run(["perl", a.c2t, "--language", "en"], input="1\tx\t_\t_\t_\t_\t0\troot\t_\t_\n\n",
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"conllu_to_text.pl does not run with this perl ({r.stderr.strip()[:200]}); run this script with the "
+                 "login node's own python3 (no venv/module loaded)")
 n_link = n_carve = n_skip = 0
 for d in sorted(glob.glob(os.path.join(a.src, "UD_*"))):
     tb = os.path.basename(d)
