@@ -56,7 +56,6 @@ for code, d in tbs:
                                    f"{a.ud}/{d}", a.ud_version, root), flush=True)
 cat = packs.build_catalog(root)
 packs._save_json(cat, os.path.join(root, "catalog.json"))
-print("catalog defaults:", cat["defaults"])
 for code, _ in tbs:
     print(code, {k: v for k, v in cat["treebanks"][code].items()})
 
@@ -88,18 +87,17 @@ for code in order:
     print(f"PACKS {code}: parse {time.time() - t1:.1f}s | raw {score(inputs[code][2], doc.conllu)}", flush=True)
     check(f"{code} text", ref[code][0], doc.conllu)
     check(f"{code} conllu", ref[code][1], nlp.parse_conllu(inputs[code][1], treebank=code).conllu)
-lang = cat["treebanks"][tbs[0][0]]["language"]
-check(f"language code {lang!r}", ref[tbs[0][0]][0], nlp(inputs[tbs[0][0]][0], treebank=lang).conllu)
-try:
-    nlp("x", treebank="xx_nonexistent")
-    fail.append("unknown treebank accepted")
-except KeyError as e:
-    print("OK unknown treebank:", e.args[0][:80])
+for bad in (cat["treebanks"][tbs[0][0]]["language"], "xx_nonexistent"):  # language codes are not accepted
+    try:
+        nlp("x", treebank=bad)
+        fail.append(f"{bad!r} accepted")
+    except KeyError as e:
+        print(f"OK {bad!r} rejected:", e.args[0])
 
 # 4. CLI (fresh process)
 code, d = tbs[-1]
 out = os.path.join(a.out, "cli.conllu")
-subprocess.run([sys.executable, "-m", "udmono", "parse", "--models", root, "-l", code, f"{a.ud}/{d}/{code}-ud-test.txt",
+subprocess.run([sys.executable, "-m", "udmono", "parse", "--models", root, "-t", code, f"{a.ud}/{d}/{code}-ud-test.txt",
                 "-o", out, "-v"], check=True)
 check("CLI parse", ref[code][0], open(out, encoding="utf-8").read())
 subprocess.run([sys.executable, "-m", "udmono", "list", "--models", root], check=True)

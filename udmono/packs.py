@@ -5,7 +5,7 @@ A pack (<root>/<code>/) holds only what is specific to the treebank:
   parser.safetensors              parser LoRA weights + heads   (keys as in a training run's model.pt)
   parser_config.json, vocabs.json
   seg.safetensors, seg_config.json  segmenter LoRA weights + head
-<root>/catalog.json lists the treebanks and the default treebank per language. A root is a local directory or a
+<root>/catalog.json lists the treebanks (by UD treebank code, e.g. fi_tdt). A root is a local directory or a
 Hugging Face Hub model repo; from the Hub, catalog.json and each requested pack are downloaded on first use.
 
 Store loads the base encoder once and adds each (treebank, stage) as a named peft adapter; switching treebanks or
@@ -56,18 +56,22 @@ def read_catalog(source):
 
 
 def build_catalog(root):
-    """Catalog from the packs' meta.json: all treebanks, and per language the one with the most training sentences."""
+    """Catalog from the packs' meta.json."""
     tbs = {}
     for m in sorted(glob.glob(os.path.join(root, "*", "meta.json"))):
         meta = _load_json(m)
         tbs[meta["code"]] = {k: meta[k] for k in ("language", "language_name", "treebank", "ud_version", "license",
                                                     "train_sentences")}
-    defaults = {}
-    for code, t in sorted(tbs.items()):
-        cur = defaults.get(t["language"])
-        if cur is None or t["train_sentences"] > tbs[cur]["train_sentences"]:
-            defaults[t["language"]] = code
-    return {"format": PACK_FORMAT, "treebanks": tbs, "defaults": defaults}
+    return {"format": PACK_FORMAT, "treebanks": tbs}
+
+
+def resolve(catalog, name):
+    if name in catalog["treebanks"]:
+        return name
+    lang = name.split("_")[0]
+    near = sorted(c for c in catalog["treebanks"] if c.split("_")[0] == lang)
+    raise KeyError(f"unknown treebank {name!r}; " + (f"did you mean {', '.join(near)}?" if near else
+                   "see the list of available treebanks (udmono list)"))
 
 
 # ---- shared encoder + adapters ---------------------------------------------------------------------------------
@@ -83,13 +87,8 @@ class Store:
         self.loaded = {}
 
     def resolve(self, name):
-        """Treebank code ('fi_tdt') or language code ('fi' -> its default treebank)."""
-        if name in self.catalog["treebanks"]:
-            return name
-        if name in self.catalog["defaults"]:
-            return self.catalog["defaults"][name]
-        raise KeyError(f"unknown language or treebank {name!r}; available: "
-                       + " ".join(sorted(self.catalog["treebanks"])))
+        """UD treebank code ('fi_tdt'); anything else is a KeyError naming the candidates."""
+        return resolve(self.catalog, name)
 
     def get(self, name):
         code = self.resolve(name)
@@ -247,7 +246,7 @@ def main(argv=None):
     else:
         cat = build_catalog(a.root)
         _save_json(cat, os.path.join(a.root, "catalog.json"))
-        print(f"{len(cat['treebanks'])} treebanks, {len(cat['defaults'])} languages")
+        print(f"{len(cat['treebanks'])} treebanks")
 
 
 if __name__ == "__main__":

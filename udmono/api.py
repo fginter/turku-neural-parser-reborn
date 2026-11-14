@@ -1,12 +1,12 @@
 """Python API.
 
     from udmono import Pipeline
-    nlp = Pipeline("fi")                        # language code -> its default treebank, or a treebank code
+    nlp = Pipeline("fi_tdt")                    # UD treebank code
     doc = nlp("Tämä on lause. Toinen lause.")   # raw text -> list of conllu.Sentence
     print(doc.conllu)
-    nlp.load("en")                              # more treebanks share the same base encoder in memory
-    doc = nlp("Hello world.", treebank="en")
-    nlp.parse_sentences(["Tämä on lause.", "Toinen."], metadata=[{"id": "a"}, None], treebank="fi")
+    nlp.load("en_ewt")                          # more treebanks share the same base encoder in memory
+    doc = nlp("Hello world.", treebank="en_ewt")
+    nlp.parse_sentences(["Tämä on lause.", "Toinen."], metadata=[{"id": "a"}, None], treebank="fi_tdt")
     nlp.parse_tokenized([["Tämä", "on", "lause", "."]], metadata=[["# source = x"]])
     nlp.parse_conllu(open("in.conllu").read(), keep=("misc", "words"))
 
@@ -53,7 +53,7 @@ class Pipeline:
 
     # ---- treebanks -----------------------------------------------------------------------------------------------
     def load(self, *names):
-        """Load treebanks (language or treebank codes) and make the last one the default; returns their codes."""
+        """Load treebanks (UD treebank codes) and make the last one the default; returns their codes."""
         if self._store is None:
             raise ValueError("this Pipeline was built from run directories (parser=/seg=)")
         codes = [self._store.get(n).code for n in names]
@@ -79,7 +79,7 @@ class Pipeline:
 
     def _tb(self):
         if self._active is None:
-            raise ValueError("no treebank loaded: Pipeline('fi') or .load('fi')")
+            raise ValueError("no treebank loaded: Pipeline('fi_tdt') or .load('fi_tdt')")
         return self._store.get(self._active)
 
     # ---- models (run directories are loaded on first use) --------------------------------------------------------

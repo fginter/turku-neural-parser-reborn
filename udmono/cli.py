@@ -1,12 +1,12 @@
 """Command line.
 
-  udmono parse -l fi [input.txt] [-o output.conllu]      raw text -> CoNLL-U (stdin/stdout by default)
-  udmono parse -l fi -f conllu --keep misc,words < in.conllu
-  udmono list                                            treebanks available in the model source
-  udmono download fi en_ewt                              fetch packs ahead of time (e.g. before going offline)
+  udmono parse -t fi_tdt [input.txt] [-o output.conllu]      raw text -> CoNLL-U (stdin/stdout by default)
+  udmono parse -t fi_tdt -f conllu --keep misc,words < in.conllu
+  udmono list                                                treebanks available in the model source
+  udmono download fi_tdt en_ewt                              fetch packs ahead of time (e.g. before going offline)
 
--l takes a language code (its default treebank) or a treebank code. Models come from --models (a local pack root
-or a Hugging Face Hub repo; default $UDMONO_MODELS). Input formats:
+-t takes a UD treebank code (see udmono list). Models come from --models (a local pack root or a Hugging Face Hub
+repo; default $UDMONO_MODELS). Input formats:
   text       raw text; sentence and token boundaries are predicted (default)
   sentences  one sentence per line; tokens are predicted
   tokenized  one sentence per line, tokens separated by spaces
@@ -27,14 +27,14 @@ def _parse(a, ap):
         ap.error(f"--keep: unknown {sorted(set(keep) - set(KEEP))}; choose from {','.join(KEEP)}")
     if a.parser:  # development: training run directories
         p = Pipeline(parser=a.parser, seg=a.seg, device=a.device, batch_size=a.batch_size)
-    elif a.lang:
+    elif a.treebank:
         p = Pipeline(models=a.models, device=a.device, batch_size=a.batch_size)
         try:
-            p.load(a.lang)
+            p.load(a.treebank)
         except KeyError as e:
             ap.error(e.args[0])
     else:
-        ap.error("-l/--lang is required")
+        ap.error("-t/--treebank is required")
     text = read_text(a.input, a.encoding_errors)
     run(p, text, a.input_format, keep, a.comment_lines, a.output, a.gold, verbose=a.verbose or bool(a.gold),
         error=ap.error)
@@ -43,21 +43,20 @@ def _parse(a, ap):
 def _list(a, ap):
     from .packs import read_catalog
     cat = read_catalog(a.models or _default_models())
-    defaults = set(cat["defaults"].values())
-    print("code\tlanguage\tUD\tlicense\ttrain_sentences\tdefault")
+    print("code\tlanguage\tUD\tlicense\ttrain_sentences")
     for code, t in sorted(cat["treebanks"].items()):
-        print(f"{code}\t{t['language_name']}\t{t['ud_version']}\t{t['license']}\t{t['train_sentences']}\t"
-              + ("yes" if code in defaults else ""))
+        print(f"{code}\t{t['language_name']}\t{t['ud_version']}\t{t['license']}\t{t['train_sentences']}")
 
 
 def _download(a, ap):
-    from .packs import fetch, read_catalog
+    from .packs import fetch, read_catalog, resolve
     src = a.models or _default_models()
     cat = read_catalog(src)
-    for name in a.names:
-        code = name if name in cat["treebanks"] else cat["defaults"].get(name)
-        if code is None:
-            ap.error(f"unknown language or treebank {name!r}")
+    try:
+        codes = [resolve(cat, n) for n in a.names]
+    except KeyError as e:
+        ap.error(e.args[0])
+    for code in codes:
         print(f"{code}\t{fetch(src, code)}")
 
 
@@ -75,7 +74,7 @@ def main(argv=None):
 
     p = sub.add_parser("parse", parents=[common], help="parse text into CoNLL-U")
     p.add_argument("input", nargs="?", default="-", help="input file (default: stdin)")
-    p.add_argument("-l", "--lang", help="language code (default treebank) or treebank code, e.g. fi or fi_tdt")
+    p.add_argument("-t", "--treebank", help="UD treebank code, e.g. fi_tdt (see: udmono list)")
     p.add_argument("-o", "--output", default="-", help="output file (default: stdout)")
     p.add_argument("-f", "--input-format", choices=FORMATS, default="text")
     p.add_argument("--keep", default="misc", help=f"conllu input: columns copied from the input ({','.join(KEEP)})")
@@ -94,7 +93,7 @@ def main(argv=None):
     s = sub.add_parser("list", parents=[common], help="list the available treebanks")
     s.set_defaults(func=_list)
 
-    d = sub.add_parser("download", parents=[common], help="download packs (language or treebank codes)")
+    d = sub.add_parser("download", parents=[common], help="download packs (treebank codes)")
     d.add_argument("names", nargs="+")
     d.set_defaults(func=_download)
 
