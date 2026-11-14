@@ -1,15 +1,22 @@
 """Python API.
 
-    from udmono.api import Pipeline
-    p = Pipeline(parser="runs/.../fi_tdt_pertoken_s1", seg="runs/.../fi_tdt_seg_s1")
-    sents = p.parse_text("Tämä on lause. Toinen lause.")
-    sents = p.parse_sentences(["Tämä on lause.", "Toinen."], metadata=[{"id": "a"}, None])
-    sents = p.parse_tokenized([["Tämä", "on", "lause", "."]], metadata=[["# source = x"]])
-    sents = p.parse_conllu(open("in.conllu").read(), keep=("misc", "words"))
-    print(p.to_string(sents))
+    from udmono import Pipeline
+    nlp = Pipeline("fi")                        # language code -> its default treebank, or a treebank code
+    doc = nlp("Tämä on lause. Toinen lause.")   # raw text -> list of conllu.Sentence
+    print(doc.conllu)
+    nlp.load("en")                              # more treebanks share the same base encoder in memory
+    doc = nlp("Hello world.", treebank="en")
+    nlp.parse_sentences(["Tämä on lause.", "Toinen."], metadata=[{"id": "a"}, None], treebank="fi")
+    nlp.parse_tokenized([["Tämä", "on", "lause", "."]], metadata=[["# source = x"]])
+    nlp.parse_conllu(open("in.conllu").read(), keep=("misc", "words"))
 
-Every parse_* returns a list of conllu.Sentence. Metadata is a dict (-> "# key = value") or a list of comment lines,
-one per sentence (None for none). The segmenter is needed only for parse_text and parse_sentences.
+Models come from `models`: a local pack root or a Hugging Face Hub repo id (default: $UDMONO_MODELS or
+packs.DEFAULT_MODELS); packs are downloaded on first use (see packs.py). For development, Pipeline(parser=RUN_DIR,
+seg=RUN_DIR) loads training run directories instead (one treebank, separate encoders).
+
+Every parse_* returns a Document: a list of conllu.Sentence with .conllu (the CoNLL-U string). Metadata is a dict
+(-> "# key = value") or a list of comment lines, one per sentence (None for none). treebank= selects a loaded (or
+loads a new) treebank; default: the last one loaded. The segmenter is needed only for text and sentence input.
 """
 import io
 
@@ -19,20 +26,74 @@ from . import formats
 from .conllu import read_conllu, write_conllu
 
 
+class Document(list):
+    """List of conllu.Sentence; .conllu is the CoNLL-U text."""
+
+    @property
+    def conllu(self):
+        return Pipeline.to_string(self)
+
+    def __str__(self):
+        return self.conllu
+
+
 class Pipeline:
-    def __init__(self, parser, seg=None, device=None, batch_size=64):
+    def __init__(self, treebanks=None, *, models=None, parser=None, seg=None, device=None, batch_size=64):
         self.parser_dir, self.seg_dir, self.batch_size = parser, seg, batch_size
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self._parser = self._seg = None
+        self._store = self._active = None
+        if parser is None and seg is None:
+            from .packs import Store
+            self._store = Store(models, self.device)
+            if treebanks:
+                self.load(*([treebanks] if isinstance(treebanks, str) else treebanks))
+        elif treebanks:
+            raise ValueError("give either treebanks (packs) or parser/seg run directories, not both")
 
-    # ---- models (loaded on first use) ----
+    # ---- treebanks -----------------------------------------------------------------------------------------------
+    def load(self, *names):
+        """Load treebanks (language or treebank codes) and make the last one the default; returns their codes."""
+        if self._store is None:
+            raise ValueError("this Pipeline was built from run directories (parser=/seg=)")
+        codes = [self._store.get(n).code for n in names]
+        if codes:
+            self._active = codes[-1]
+        return codes
+
+    @property
+    def treebanks(self):
+        """Codes of the loaded treebanks."""
+        return list(self._store.loaded) if self._store else []
+
+    @property
+    def available(self):
+        """{code: catalog entry} of all treebanks in the model source."""
+        return dict(self._store.catalog["treebanks"]) if self._store else {}
+
+    def _use(self, treebank):
+        if treebank is not None:
+            if self._store is None:
+                raise ValueError("treebank= needs packs (this Pipeline uses run directories)")
+            self._active = self._store.get(treebank).code
+
+    def _tb(self):
+        if self._active is None:
+            raise ValueError("no treebank loaded: Pipeline('fi') or .load('fi')")
+        return self._store.get(self._active)
+
+    # ---- models (run directories are loaded on first use) --------------------------------------------------------
     def parser(self):
+        if self._store is not None:
+            return self._tb().stage("parse")
         if self._parser is None:
             from .train import load_model
             self._parser = load_model(self.parser_dir, self.device)
         return self._parser
 
     def segmenter(self):
+        if self._store is not None:
+            return self._tb().stage("seg")
         if self.seg_dir is None:
             raise ValueError("this input format needs a segmenter model (seg=...)")
         if self._seg is None:
@@ -53,8 +114,12 @@ class Pipeline:
         return segment_labels(model, aligner, text)
 
     # ---- entry points ----
-    def parse_text(self, text, comment_lines=False):
+    def __call__(self, text, treebank=None, comment_lines=False):
+        return self.parse_text(text, comment_lines, treebank=treebank)
+
+    def parse_text(self, text, comment_lines=False, treebank=None):
         """Raw text. comment_lines: lines starting with '# ' are metadata for the next sentence, not text."""
+        self._use(treebank)
         from .segment import decode, to_conllu
         sents, newpars = [], []
         blocks = formats.split_text_blocks(text, comment_lines)
@@ -73,8 +138,9 @@ class Pipeline:
                 sents.append(s)
         return self._finish(sents, newpars)
 
-    def parse_sentences(self, lines, metadata=None, newpars=None):
+    def parse_sentences(self, lines, metadata=None, newpars=None, treebank=None):
         """One sentence per item, raw text; tokens are predicted, sentence boundaries are not."""
+        self._use(treebank)
         from .segment import decode, to_conllu
         from .rawtext import S, T
         lines = list(lines)
@@ -98,8 +164,9 @@ class Pipeline:
             flags.append(bool(newpars and newpars[i]))
         return self._finish(sents, flags)
 
-    def parse_tokenized(self, token_lists, metadata=None, newpars=None):
+    def parse_tokenized(self, token_lists, metadata=None, newpars=None, treebank=None):
         """One sentence per item, already tokenized (list of token strings, or a whitespace-separated string)."""
+        self._use(treebank)
         sents, flags = [], []
         for i, toks in enumerate(token_lists):
             line = toks if isinstance(toks, str) else " ".join(toks)
@@ -109,9 +176,10 @@ class Pipeline:
                 flags.append(bool(newpars and newpars[i]))
         return self._finish(sents, flags)
 
-    def parse_conllu(self, conllu, keep=("misc",)):
+    def parse_conllu(self, conllu, keep=("misc",), treebank=None):
         """CoNLL-U string, path-like file object or list of Sentences. keep: subset of formats.KEEP; tokens and
         comments are always kept."""
+        self._use(treebank)
         if isinstance(conllu, str):
             conllu = io.StringIO(conllu)
         sents = read_conllu(conllu) if not isinstance(conllu, list) else conllu
@@ -119,18 +187,18 @@ class Pipeline:
         if bad:
             raise ValueError(f"unknown keep option(s) {sorted(bad)}; choose from {formats.KEEP}")
         pred = self._predict(sents, keep_words="words" in keep)
-        return formats.merge_kept(sents, pred, keep)
+        return Document(formats.merge_kept(sents, pred, keep))
 
-    def parse_lines(self, text, fmt, comment_lines=True):
+    def parse_lines(self, text, fmt, comment_lines=True, treebank=None):
         """Line formats ('sentences', 'tokenized') from a string, with '# ' comment lines and blank-line paragraphs."""
         rows = formats.read_lines(text, comment_lines)
         lines, meta, pars = [r[2] for r in rows], [r[0] for r in rows], [r[1] for r in rows]
         if fmt == "tokenized":
-            return self.parse_tokenized(lines, meta, pars)
-        return self.parse_sentences(lines, meta, pars)
+            return self.parse_tokenized(lines, meta, pars, treebank=treebank)
+        return self.parse_sentences(lines, meta, pars, treebank=treebank)
 
     def _finish(self, sents, newpars=None):
-        return formats.finalize(self._predict(sents), newpars)
+        return Document(formats.finalize(self._predict(sents), newpars))
 
     @staticmethod
     def to_string(sents):

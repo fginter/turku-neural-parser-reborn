@@ -51,18 +51,22 @@ class ScalarMix(nn.Module):
 
 
 class UDModel(nn.Module):
-    def __init__(self, cfg, vocabs, load_pretrained=True):
+    def __init__(self, cfg, vocabs, load_pretrained=True, encoder=None):
+        """encoder: an existing (peft-wrapped) encoder to use instead of building one; shared between models in
+        packs.Store, where each model's LoRA weights are a named adapter."""
         super().__init__()
         from transformers import AutoConfig, AutoModel
         self.cfg, self.vocabs = cfg, vocabs
-        ecfg = AutoConfig.from_pretrained(cfg["encoder"])
+        ecfg = encoder.config if encoder is not None else AutoConfig.from_pretrained(cfg["encoder"])
         if getattr(ecfg, "model_type", "") == "modernbert":
             ecfg.reference_compile = False  # no torch.compile surprises
-        if load_pretrained:
+        if encoder is not None:
+            enc = encoder
+        elif load_pretrained:
             enc = AutoModel.from_pretrained(cfg["encoder"], config=ecfg)
         else:
             enc = AutoModel.from_config(ecfg)
-        if cfg["lora_r"] > 0:
+        if cfg["lora_r"] > 0 and encoder is None:
             from peft import LoraConfig, get_peft_model
             enc = get_peft_model(enc, LoraConfig(r=cfg["lora_r"], lora_alpha=2 * cfg["lora_r"],
                                                  lora_dropout=0.05, target_modules="all-linear"))

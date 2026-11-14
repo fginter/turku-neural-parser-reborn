@@ -63,33 +63,40 @@ def main(argv=None):
     if set(keep) - set(KEEP):
         ap.error(f"--keep: unknown {sorted(set(keep) - set(KEEP))}; choose from {','.join(KEEP)}")
     text = read_text(a.input, a.encoding_errors)
-    p = Pipeline(parser=a.parser, seg=a.seg, batch_size=a.batch_size)
+    run(Pipeline(parser=a.parser, seg=a.seg, batch_size=a.batch_size), text, a.input_format, keep, a.comment_lines,
+        a.output, a.gold, error=ap.error)
+
+
+def run(p, text, fmt, keep, comment_lines, output, gold=None, verbose=True, error=sys.exit):
+    """Parse `text` in input format `fmt` with Pipeline p, write CoNLL-U to output ('-' = stdout); verbose: counts and
+    timing (excluding model loading) to stderr; gold: also score against this CoNLL-U (needs an output file)."""
+    if gold and output == "-":
+        error("--gold needs --output FILE")
     t0 = time.time()
     p.parser()
-    if a.input_format in ("text", "sentences"):
+    if fmt in ("text", "sentences"):
         p.segmenter()
     t1 = time.time()
-    if a.input_format == "text":
-        out = p.parse_text(text, comment_lines=a.comment_lines)
-    elif a.input_format == "conllu":
+    if fmt == "text":
+        out = p.parse_text(text, comment_lines=comment_lines)
+    elif fmt == "conllu":
         out = p.parse_conllu(text, keep=keep)
     else:
-        out = p.parse_lines(text, a.input_format)
+        out = p.parse_lines(text, fmt)
     if p.device.type == "cuda":
         torch.cuda.synchronize()
     t2 = time.time()
-    if a.output == "-":
+    if output == "-":
         write_conllu(out, sys.stdout)
     else:
-        write_conllu(out, a.output)
+        write_conllu(out, output)
     n_tok = sum(len(s.tokens) for s in out)
-    print(f"chars={len(text)} sents={len(out)} tokens={n_tok}", file=sys.stderr)
-    print(f"TIME load={t1 - t0:.1f}s | parse={t2 - t1:.1f}s ({n_tok / max(t2 - t1, 1e-9):.0f} tok/s, "
-          f"{len(text) / max(t2 - t1, 1e-9):.0f} chars/s)", file=sys.stderr)
-    if a.gold:
-        if a.output == "-":
-            ap.error("--gold needs --output FILE")
-        r = ude.evaluate(ude.load_conllu_file(a.gold), ude.load_conllu_file(a.output))
+    if verbose:
+        print(f"chars={len(text)} sents={len(out)} tokens={n_tok}", file=sys.stderr)
+        print(f"TIME load={t1 - t0:.1f}s | parse={t2 - t1:.1f}s ({n_tok / max(t2 - t1, 1e-9):.0f} tok/s, "
+              f"{len(text) / max(t2 - t1, 1e-9):.0f} chars/s)", file=sys.stderr)
+    if gold:
+        r = ude.evaluate(ude.load_conllu_file(gold), ude.load_conllu_file(output))
         m = {k: 100 * r[k].f1 for k in ["Sentences"] + METRICS}
         print("RAW " + " ".join(f"{k}={m[k]:.2f}" for k in ["Sentences"] + METRICS)
               + f" sel={(m['LAS'] + m['MLAS'] + m['BLEX']) / 3:.2f}", file=sys.stderr)

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "udmono"  # placeholder until the public name is decided
+dynamic = ["version"]
+description = "Raw text to CoNLL-U for Universal Dependencies treebanks: one encoder, one adapter pack per treebank"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = [
+  "torch>=2.1",
+  "transformers>=5",
+  "peft>=0.10",
+  "tokenizers",
+  "safetensors",
+  "numpy",
+  "huggingface_hub",
+]
+
+[project.optional-dependencies]
+demo = ["gradio>=5"]
+
+[project.scripts]
+udmono = "udmono.cli:main"
+
+[tool.setuptools]
+packages = ["udmono"]
+
+[tool.setuptools.dynamic]
+version = {attr = "udmono.__version__"}

@@ -184,7 +184,8 @@ def to_conllu(text, sents, doc_id=None):
 
 
 # ---- model -----------------------------------------------------------------------------------------------------
-def build_model(cfg, load_pretrained=True):
+def build_model(cfg, load_pretrained=True, encoder=None):
+    """encoder: an existing (peft-wrapped) encoder to share instead of building one (see packs.Store)."""
     import torch
     import torch.nn as nn
     from transformers import AutoConfig, AutoModel
@@ -193,9 +194,12 @@ def build_model(cfg, load_pretrained=True):
     class SegModel(nn.Module):
         def __init__(self):
             super().__init__()
-            ecfg = AutoConfig.from_pretrained(cfg["encoder"])
-            enc = AutoModel.from_pretrained(cfg["encoder"]) if load_pretrained else AutoModel.from_config(ecfg)
-            if cfg["lora_r"] > 0:
+            ecfg = encoder.config if encoder is not None else AutoConfig.from_pretrained(cfg["encoder"])
+            if encoder is not None:
+                enc = encoder
+            else:
+                enc = AutoModel.from_pretrained(cfg["encoder"]) if load_pretrained else AutoModel.from_config(ecfg)
+            if cfg["lora_r"] > 0 and encoder is None:
                 from peft import LoraConfig, get_peft_model
                 enc = get_peft_model(enc, LoraConfig(r=cfg["lora_r"], lora_alpha=2 * cfg["lora_r"],
                                                      lora_dropout=0.05, target_modules="all-linear"))
