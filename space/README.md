@@ -14,6 +14,8 @@ Raw text → CoNLL-U and dependency trees. The same `app.py` runs on a laptop an
 ```bash
 # 1. code (repository root) + demo extra, in a fresh venv
 python -m venv .venv && source .venv/bin/activate
+pip install --upgrade pip
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # Linux without a GPU: skips GBs of CUDA libs
 pip install -e '.[demo]'
 
 # 2. packs: copy a few treebanks from Roihu (each ~180 MB; the base encoder, 2.2 GB, comes from the HF Hub on first run)
