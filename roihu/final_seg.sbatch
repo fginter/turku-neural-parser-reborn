@@ -7,7 +7,7 @@
 #SBATCH --mem=64G
 #SBATCH --time=02:00:00
 #SBATCH --array=1-28
-#SBATCH --dependency=afterok:__GATE__
+#SBATCH --dependency=afterok:3080930
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/final
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%A_%a.out
 # Final-recipe segmenter (conditional punctuation drop), seed 1, for the 28 treebanks in roihu/final28.txt (UD 2.5).

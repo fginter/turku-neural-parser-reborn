@@ -7,7 +7,7 @@
 #SBATCH --mem=64G
 #SBATCH --time=12:00:00
 #SBATCH --array=1-28
-#SBATCH --dependency=afterok:__GATE__
+#SBATCH --dependency=afterok:3080930
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/final
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%A_%a.out
 # Final-recipe parser (per-token, EMA, regularization, bundle FEATS), seed 1, gold tokens, for the 28 treebanks in
