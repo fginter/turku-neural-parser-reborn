@@ -112,8 +112,9 @@ def main(argv=None):
     ap.add_argument("--label-smoothing", type=float, default=0.1, help="on arc and label losses")
     ap.add_argument("--feats-mode", choices=("factored", "bundle"), default="bundle",
                     help="FEATS head: one softmax per feature, or one over whole FEATS strings seen in training")
-    ap.add_argument("--lemma-tags-after", action="store_true",
-                    help="lemma decoder source = chars then tags (Universal Lemmatizer order) instead of tags then chars")
+    ap.add_argument("--lemma-tags-after", action=argparse.BooleanOptionalAction, default=True,
+                    help="lemma decoder source = chars then tags (Universal Lemmatizer order; default since "
+                    "2026-11-14); --no-lemma-tags-after = the earlier tags-then-chars order")
     ap.add_argument("--train-eval", type=int, default=0, help="also score this many fixed train sentences at every eval")
     ap.add_argument("--grad-diag-every", type=int, default=0, help="log task-gradient cosines on token vectors every N "
                     "steps; 0 = off")
