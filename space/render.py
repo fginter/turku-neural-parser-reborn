@@ -4,7 +4,8 @@ theme through currentColor and Gradio's CSS variables."""
 import html
 
 FORM_PX, SMALL_PX = 8.4, 6.6   # approximate glyph widths at 14px / 11px
-GAP, LEVEL_H, BASE_H = 18, 26, 22
+GAP, LEVEL_H, BASE_H = 18, 24, 20
+ATTACH, RADIUS = 4, 7   # spacing of arc ends at a word; corner radius
 
 
 def _width(w):
@@ -32,27 +33,37 @@ def sentence_svg(sent):
     y0 = top  # arcs end here; text below
     has_mwt = any(t.is_mwt for t in sent.tokens)
     height = y0 + 58 + (22 if has_mwt else 0)
-    halo = 'paint-order="stroke" stroke="var(--background-fill-primary, #fff)" stroke-width="4" stroke-linejoin="round"'
+    halo = 'paint-order="stroke" stroke="var(--background-fill-primary, #fff)" stroke-width="5" stroke-linejoin="round"'
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}" '
            f'viewBox="0 0 {width:.0f} {height:.0f}" style="color: var(--body-text-color, #222); font-family: '
-           f'var(--font, system-ui, sans-serif)" role="img" aria-label="{html.escape(sent_text(sent), quote=True)}">',
-           '<defs><marker id="ah" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" '
-           'orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="currentColor"/></marker></defs>']
+           f'var(--font, system-ui, sans-serif)" role="img" aria-label="{html.escape(sent_text(sent), quote=True)}">']
+    # attachment x per arc end: the incoming arc at the word centre; outgoing arcs spread to the side they go to,
+    # longer (higher) arcs closer to the centre so that they pass over the shorter ones without crossing
+    head_x = {}
+    for h in range(len(words)):
+        for side in (-1, 1):
+            out_arcs = sorted((a for a in arcs if a[1] == h and (a[0] - h) * side > 0), key=lambda a: -level[a[0]])
+            for k, (i, _, _) in enumerate(out_arcs):
+                head_x[i] = xs[h] + side * ATTACH * (k + 1)
     for i, h, rel in arcs:
-        xd, xh = xs[i], xs[h]
-        off = 4 if xd > xh else -4  # separate arcs leaving/entering the same word
+        x1, x2 = head_x[i], xs[i]
+        d = 1 if x2 > x1 else -1
         ya = y0 - BASE_H - LEVEL_H * (level[i] - 1)
-        out.append(f'<path d="M{xh + off:.1f},{y0 - 2} C{xh + off:.1f},{ya} {xd:.1f},{ya} {xd:.1f},{y0 - 4}" '
-                   f'fill="none" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.2" marker-end="url(#ah)"/>')
-        ly = y0 - BASE_H - LEVEL_H * (level[i] - 1) + (LEVEL_H * 0.1)
-        out.append(f'<text x="{(xh + xd) / 2:.1f}" y="{ly + 3:.1f}" text-anchor="middle" font-size="11" '
+        r = min(RADIUS, abs(x2 - x1) / 2, (y0 - ya) / 2)
+        out.append(f'<path d="M{x1:.1f},{y0 - 2} L{x1:.1f},{ya + r:.1f} Q{x1:.1f},{ya:.1f} {x1 + d * r:.1f},{ya:.1f} '
+                   f'L{x2 - d * r:.1f},{ya:.1f} Q{x2:.1f},{ya:.1f} {x2:.1f},{ya + r:.1f} L{x2:.1f},{y0 - 2}" '
+                   'fill="none" stroke="currentColor" stroke-opacity="0.5" stroke-width="1.2"/>')
+        mid, half = (x1 + x2) / 2, len(rel) * SMALL_PX / 2
+        out.append(f'<text x="{mid:.1f}" y="{ya + 4:.1f}" text-anchor="middle" font-size="11" '
                    f'fill="var(--color-accent, #2563eb)" {halo}>{html.escape(rel)}</text>')
+        out.append(_arrow(mid + d * (half + 7), ya, d, halo))
     for i, w in enumerate(words):
         if w.head == 0:
-            out.append(f'<path d="M{xs[i]:.1f},8 L{xs[i]:.1f},{y0 - 4}" stroke="currentColor" stroke-opacity="0.55" '
-                       f'stroke-width="1.2" marker-end="url(#ah)"/>')
-            out.append(f'<text x="{xs[i] + 4:.1f}" y="18" font-size="11" fill="var(--color-accent, #2563eb)">'
-                       f'{html.escape(w.deprel)}</text>')
+            out.append(f'<path d="M{xs[i]:.1f},8 L{xs[i]:.1f},{y0 - 2}" stroke="currentColor" stroke-opacity="0.5" '
+                       'stroke-width="1.2"/>')
+            out.append(f'<text x="{xs[i]:.1f}" y="16" text-anchor="middle" font-size="11" '
+                       f'fill="var(--color-accent, #2563eb)" {halo}>{html.escape(w.deprel)}</text>')
+            out.append(_arrow(xs[i], 26, 0, halo))
         out.append(f'<text x="{xs[i]:.1f}" y="{y0 + 14}" text-anchor="middle" font-size="14" fill="currentColor">'
                    f'<title>{html.escape(feature_tip(w))}</title>{html.escape(w.form)}</text>')
         out.append(f'<text x="{xs[i]:.1f}" y="{y0 + 30}" text-anchor="middle" font-size="11" fill="currentColor" '
@@ -73,6 +84,15 @@ def sentence_svg(sent):
             k += n
     out.append("</svg>")
     return "".join(out)
+
+
+def _arrow(x, y, d, halo):
+    """Small filled triangle at (x, y) pointing right (d=1), left (d=-1) or down (d=0)."""
+    if d == 0:
+        pts = f"{x - 4:.1f},{y - 3:.1f} {x + 4:.1f},{y - 3:.1f} {x:.1f},{y + 3:.1f}"
+    else:
+        pts = f"{x - 3 * d:.1f},{y - 4:.1f} {x + 3 * d:.1f},{y:.1f} {x - 3 * d:.1f},{y + 4:.1f}"
+    return f'<polygon points="{pts}" fill="var(--color-accent, #2563eb)" {halo}/>'
 
 
 def feature_tip(w):
