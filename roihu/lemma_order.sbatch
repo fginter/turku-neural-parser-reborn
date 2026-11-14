@@ -29,3 +29,4 @@ echo "=== $(git rev-parse --abbrev-ref HEAD) $(git rev-parse --short HEAD) run=$
 python -m udmono.train --encoder FacebookAI/xlm-roberta-large --seed $SEED $FLAG \
   --train $R/fi_tdt-ud-train.conllu --dev $R/fi_tdt-ud-dev.conllu --out $OUT
 python tests/lemma_probe.py $OUT
+[ $SLURM_ARRAY_TASK_ID = 3 ] && { echo "--- probe baseline s1"; python tests/lemma_probe.py $BASE/runs/xlm-roberta-large/fi_tdt_ud218_parser; } || true
