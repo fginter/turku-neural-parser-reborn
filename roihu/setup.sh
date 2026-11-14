@@ -6,7 +6,7 @@ mkdir -p $BASE/data
 module load python-pytorch
 python -m venv --system-site-packages $BASE/venv
 source $BASE/venv/bin/activate
-pip install -q -U "transformers>=4.48" peft tokenizers safetensors
+pip install -q -U "transformers>=5" peft tokenizers safetensors
 python -c "import torch, transformers, peft; print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__)"
 cd $BASE/data
 UD_TAG=${UD_TAG:-r2.5}

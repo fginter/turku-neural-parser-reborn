@@ -3,7 +3,7 @@
 One monolithic UD model: encoder (+LoRA) → MWT detection/expansion → tagger (UPOS, XPOS, factored FEATS)
 → biaffine parser (Chu–Liu–Edmonds, single root) → seq2seq lemmatizer with copy.
 Stage 1 = sentence level, **gold tokens** (forms + SpaceAfter from the input CoNLL-U); everything
-else, including multiword-token expansion, is predicted. Prototype deps: `transformers` + `peft`.
+else, including multiword-token expansion, is predicted. Deps: `transformers>=5` (also at runtime) + `peft`.
 
 ## Roihu
 

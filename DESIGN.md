@@ -50,9 +50,14 @@
 - Planned for all-treebank runs: multilingual stage-1 adapter as initialization for small treebanks;
   regression gate against the previous release; Slurm array, idempotent and resumable.
 
-## Dependencies (stage 3)
-- Port the encoder to ~300 lines of torch (embeddings, RoPE, GeGLU, LayerNorm, SDPA); load safetensors.
-  Keep HF `tokenizers` (small, stable). Parity test against transformers. No transformers or peft at runtime.
+## Dependencies
+- Owner decision 2026-11-14: `transformers>=5` is an allowed dependency throughout, at training and at runtime,
+  in every stage. This supersedes the earlier stage-3 plan (port the encoder to pure torch, parity test against
+  transformers, no transformers at runtime), which is dropped.
+- Encoder access still goes through `UDModel.encode()` only, so the rest of the code does not depend on
+  transformers internals.
+- `peft` is unchanged by this decision: needed for LoRA training; whether it stays at runtime or LoRA is merged
+  into the weights at export is still open.
 
 ## Considered and parked
 - Longer left context: possible via windows, expected to help tagging/lemmas more than parsing; not a priority.

@@ -8,8 +8,9 @@ Read DESIGN.md before changing architecture; the decisions there are settled unl
 
 ## Rules
 - No model ablations or hyperparameter sweeps unless asked. One frozen recipe; scale steps by data size.
-- Keep third-party dependencies minimal. Runtime target (stage 3): torch, safetensors, tokenizers, numpy.
-  `transformers` and `peft` are allowed in stages 1–2 only, and must stay behind `UDModel.encode()`.
+- Keep third-party dependencies minimal: torch, `transformers>=5`, peft, tokenizers, safetensors, numpy.
+  `transformers>=5` is allowed throughout, including at runtime (owner decision 2026-11-14, see DESIGN.md
+  "Dependencies"); encoder access stays behind `UDModel.encode()`.
 - Fast attention comes from torch (`F.scaled_dot_product_attention` / FlexAttention). Never add flash-attn or custom kernels.
 - Output must be valid CoNLL-U and byte-faithful to the input text (`# text`, SpaceAfter, token forms).
 - Evaluate only with the vendored official script `udmono/conll18_ud_eval.py`; don't modify it.
@@ -22,8 +23,8 @@ Read DESIGN.md before changing architecture; the decisions there are settled unl
    Gate: clearly ≥ Trankit (Trankit's numbers are raw-text, so stage 1 must beat them comfortably).
 2. Raw text: character-level token/sentence/MWT head, overlapping windows snapped to sentence boundaries,
    junk guards, noise augmentation. Gate: ≥ Trankit raw-text scores.
-3. Remove deps: encoder ported to pure torch + parity test vs transformers (~1e-4), LoRA merged at load,
-   all treebanks via a Slurm array with an automatic regression gate.
+3. All treebanks via a Slurm array with an automatic regression gate. (The pure-torch encoder port is dropped:
+   `transformers>=5` stays as a runtime dependency.)
 
 ## Layout
 - `udmono/conllu.py` reader/writer · `data.py` vocabs, subword alignment, featurization · `decoder.py` char

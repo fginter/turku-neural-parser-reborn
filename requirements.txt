@@ -1,5 +1,5 @@
 torch>=2.1
-transformers>=4.48
+transformers>=5
 peft>=0.10
 tokenizers
 safetensors
