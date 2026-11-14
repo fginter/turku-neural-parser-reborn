@@ -10,7 +10,7 @@ import torch.nn.functional as F
 
 from . import mst
 from .conllu import DEPREL, HEAD, Sentence, Token, Word
-from .data import MAX_PARTS, SEP_CHAR, TASK_LEMMA, TASK_MWT, format_feats
+from .data import MAX_PARTS, SEP_CHAR, TASK_LEMMA, TASK_MWT, format_feats, parse_feats
 from .decoder import CharDecoder, Example
 
 
@@ -80,8 +80,12 @@ class UDModel(nn.Module):
         self.mwt = nn.Linear(d, 2)
         self.upos = nn.Sequential(mlp(d, d, drop), nn.Linear(d, len(vocabs.upos)))
         self.xpos = nn.Sequential(mlp(d, d, drop), nn.Linear(d, len(vocabs.xpos)))
+        # FEATS: "factored" = one softmax per feature (can combine unseen bundles); "bundle" = one softmax over whole
+        # FEATS strings seen in training (Trankit-style)
+        self.feats_mode = cfg.get("feats_mode", "factored")
         self.feat_sizes = [len(vocabs.feats[n]) for n in vocabs.feat_names]
-        self.feats = nn.Sequential(mlp(d, d, drop), nn.Linear(d, max(sum(self.feat_sizes), 1)))
+        n_out = len(vocabs.bundles) if self.feats_mode == "bundle" else max(sum(self.feat_sizes), 1)
+        self.feats = nn.Sequential(mlp(d, d, drop), nn.Linear(d, n_out))
         a, l = cfg.get("arc_dim", 512), cfg.get("lab_dim", 128)
         self.root = nn.Parameter(torch.randn(d) * 0.02)
         hdrop = cfg.get("head_dropout", drop)
@@ -169,6 +173,18 @@ class UDModel(nn.Module):
     def feat_logits(self, wv):
         return self.feats(wv).float().split(self.feat_sizes, -1) if self.feat_sizes else []
 
+    def feat_dicts(self, wv):
+        """Predicted FEATS per word as dicts, (B, W) nested lists, for either FEATS mode."""
+        V = self.vocabs
+        if self.feats_mode == "bundle":
+            ids = self.feats(wv).float().argmax(-1).tolist()
+            return [[parse_feats(V.bundles.itos[i]) for i in row] for row in ids]
+        names = V.feat_names
+        fl = [l.argmax(-1).tolist() for l in self.feat_logits(wv)]
+        B, W = wv.size(0), wv.size(1)
+        return [[{n: V.feats[n].itos[fl[k][b][i]] for k, n in enumerate(names) if fl[k][b][i] > 0}
+                 for i in range(W)] for b in range(B)]
+
     # ---- training ----------------------------------------------------------------------
     def _pad(self, rows, v=0):
         L = max(len(r) for r in rows)
@@ -193,8 +209,11 @@ class UDModel(nn.Module):
         upos_l, xpos_l = self.upos(wv).float(), self.xpos(wv).float()
         losses["upos"] = F.cross_entropy(upos_l.flatten(0, 1), ign("upos").flatten(), ignore_index=-100)
         losses["xpos"] = F.cross_entropy(xpos_l.flatten(0, 1), ign("xpos").flatten(), ignore_index=-100)
-        fl = self.feat_logits(wv)
-        if fl:
+        fl = self.feat_logits(wv) if self.feats_mode != "bundle" else []
+        if self.feats_mode == "bundle":
+            losses["feats"] = F.cross_entropy(self.feats(wv).float().flatten(0, 1), ign("bundle").flatten(),
+                                              ignore_index=-100)
+        elif fl:
             Fn = len(fl)
             W = wv.size(1)
             fg = torch.full((len(items), W, Fn), -100, dtype=torch.long)
@@ -214,7 +233,7 @@ class UDModel(nn.Module):
         # decoder examples: lemmas (treebank + lexicon) and MWT expansions
         with torch.no_grad():
             pu = upos_l.argmax(-1).tolist()
-            pf = [l.argmax(-1).tolist() for l in fl]
+            pfd = self.feat_dicts(wv)
         cond_rows, exs = [], []
         names = self.vocabs.feat_names
         flat_wv = wvs["dec"].reshape(-1, self.d)
@@ -225,7 +244,7 @@ class UDModel(nn.Module):
                     continue
                 if random.random() < cfg.get("p_pred_tags", 0.5):
                     up = self.vocabs.upos.itos[pu[b][i]]
-                    fd = {n: self.vocabs.feats[n].itos[pf[k][b][i]] for k, n in enumerate(names) if pf[k][b][i] > 0}
+                    fd = pfd[b][i]
                 else:
                     up = self.vocabs.upos.itos[it.upos[i]]
                     fd = {n: self.vocabs.feats[n].itos[v] for n, v in zip(names, it.feats[i]) if v > 0}
@@ -294,7 +313,7 @@ class UDModel(nn.Module):
         W = wv.size(1)
         upos = self.upos(wv).argmax(-1).tolist()
         xpos = self.xpos(wv).argmax(-1).tolist()
-        fl = [l.argmax(-1).tolist() for l in self.feat_logits(wv)]
+        fdict = self.feat_dicts(wv)
         arc, hv = self.arc_scores(wvs["parse"], wmask)
         arc = arc.log_softmax(-1).cpu().numpy()
         heads = []
@@ -307,8 +326,7 @@ class UDModel(nn.Module):
         labs = self.lab_scores(wvs["parse"], hv, hp).argmax(-1).tolist()
         V = self.vocabs
         names = V.feat_names
-        feats = [[{n: V.feats[n].itos[fl[k][b][i]] for k, n in enumerate(names) if fl[k][b][i] > 0}
-                  for i in range(len(word_tok[b]))] for b in range(B)]
+        feats = [[fdict[b][i] for i in range(len(word_tok[b]))] for b in range(B)]
         flat_wv = wvs["dec"].reshape(-1, self.d)
         lexs, long_forms = [], []
         for b in range(B):

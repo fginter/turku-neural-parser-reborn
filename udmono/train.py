@@ -110,6 +110,8 @@ def main(argv=None):
     ap.add_argument("--sub-mask", type=float, default=0.15, help="train: replace input subwords with <mask> at this rate")
     ap.add_argument("--head-dropout", type=float, default=0.33, help="dropout of the arc/label MLPs")
     ap.add_argument("--label-smoothing", type=float, default=0.1, help="on arc and label losses")
+    ap.add_argument("--feats-mode", choices=("factored", "bundle"), default="factored",
+                    help="FEATS head: one softmax per feature, or one over whole FEATS strings seen in training")
     ap.add_argument("--train-eval", type=int, default=0, help="also score this many fixed train sentences at every eval")
     ap.add_argument("--grad-diag-every", type=int, default=0, help="log task-gradient cosines on token vectors every N "
                     "steps; 0 = off")
@@ -148,7 +150,8 @@ def main(argv=None):
     eval_every = a.eval_every or max(250, min(1000, max_steps // 20))
     lr_enc = a.lr_enc or (5e-4 if a.lora_r > 0 else 3e-5)
     cfg = {"encoder": a.encoder, "lora_r": a.lora_r, "max_len": a.max_len, "max_sub_per_token": 16,
-           "per_task_mix": a.per_task_mix, "sub_mask": a.sub_mask, "label_smoothing": a.label_smoothing}
+           "per_task_mix": a.per_task_mix, "sub_mask": a.sub_mask, "label_smoothing": a.label_smoothing,
+           "feats_mode": a.feats_mode}
     if a.head_dropout is not None:
         cfg["head_dropout"] = a.head_dropout
     p(f"train sents={len(items)} words={n_words} steps={max_steps} eval_every={eval_every} "

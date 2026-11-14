@@ -55,6 +55,7 @@ class Vocabs:
         self.xpos = Vocab()
         self.deprel = Vocab()
         self.feats = {}  # name -> Vocab, index 0 = "<none>"
+        self.bundles = Vocab(specials=("_",))  # whole FEATS strings (normalized), for the bundle classifier
         self.chars = Vocab(specials=CHAR_SPECIALS)
         self.tags = Vocab(specials=("<unk>", TASK_LEMMA, TASK_MWT))  # decoder source tag symbols
 
@@ -72,6 +73,7 @@ class Vocabs:
                     self.xpos.add(w.xpos)
                     self.deprel.add(w.deprel)
                     self.tags.add("UPOS=" + w.upos)
+                    self.bundles.add(format_feats(parse_feats(w.feats)))
                     for k, v in parse_feats(w.feats).items():
                         self.feats.setdefault(k, Vocab(specials=("<none>",))).add(v)
                         self.tags.add(f"{k}={v}")
@@ -84,7 +86,7 @@ class Vocabs:
 
     def to_json(self):
         return {"upos": self.upos.itos, "xpos": self.xpos.itos, "deprel": self.deprel.itos,
-                "feats": {k: v.itos for k, v in self.feats.items()},
+                "feats": {k: v.itos for k, v in self.feats.items()}, "bundles": self.bundles.itos,
                 "chars": self.chars.itos, "tags": self.tags.itos}
 
     @classmethod
@@ -92,6 +94,8 @@ class Vocabs:
         v = cls()
         v.upos, v.xpos, v.deprel = Vocab(d["upos"]), Vocab(d["xpos"]), Vocab(d["deprel"])
         v.feats = {k: Vocab(x) for k, x in d["feats"].items()}
+        if "bundles" in d:
+            v.bundles = Vocab(d["bundles"])
         v.chars, v.tags = Vocab(d["chars"]), Vocab(d["tags"])
         return v
 
@@ -193,7 +197,7 @@ class Item:
     """One sentence, featurized. Gold fields are None at prediction time."""
     __slots__ = ("sent", "sub_ids", "tok_subs", "tok_forms", "mwt", "mwt_target",
                  "word_tok", "word_part", "word_forms", "upos", "xpos", "feats", "head",
-                 "deprel", "lemma", "given_words")
+                 "deprel", "lemma", "given_words", "bundle")
 
 
 def featurize(sent, aligner, vocabs, gold=True):
@@ -207,6 +211,7 @@ def featurize(sent, aligner, vocabs, gold=True):
     it.mwt_target = [SEP_CHAR.join(w.form for w in t.words) if t.is_mwt else None for t in sent.tokens]
     it.word_tok, it.word_part, it.word_forms = [], [], []
     it.upos, it.xpos, it.feats, it.head, it.deprel, it.lemma = [], [], [], [], [], []
+    it.bundle = []
     names = vocabs.feat_names
     for ti, t in enumerate(sent.tokens):
         for k, w in enumerate(t.words):
@@ -217,6 +222,7 @@ def featurize(sent, aligner, vocabs, gold=True):
             it.xpos.append(vocabs.xpos.get(w.xpos))
             fd = parse_feats(w.feats)
             it.feats.append([vocabs.feats[n].get(fd[n]) if n in fd else 0 for n in names])
+            it.bundle.append(vocabs.bundles.get(format_feats(fd)))
             it.head.append(w.head)
             it.deprel.append(vocabs.deprel.get(w.deprel))
             it.lemma.append(w.lemma)
