@@ -47,12 +47,15 @@ def fetch(source, pattern):
 
 
 def read_catalog(source):
-    path = fetch(source, "catalog.json")
-    if os.path.exists(path):
-        return _load_json(path)
-    if os.path.isdir(source):  # local root without a catalog: build it on the fly
-        return build_catalog(source)
-    raise FileNotFoundError(f"{source}: no catalog.json")
+    """Hub repo: its catalog.json. Local root: built from the packs present (a partial copy of a root just works)."""
+    if os.path.isdir(source):
+        cat = build_catalog(source)
+        if not cat["treebanks"]:
+            raise FileNotFoundError(f"{source}: no packs (<code>/meta.json)")
+        return cat
+    if os.sep in source.strip("/").replace("/", "", 1) or source.startswith((".", "/", "~")):
+        raise FileNotFoundError(f"{source}: no such directory")  # a path, not a Hub repo id
+    return _load_json(fetch(source, "catalog.json"))
 
 
 def build_catalog(root):

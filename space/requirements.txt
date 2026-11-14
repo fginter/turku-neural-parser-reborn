@@ -1,0 +1,3 @@
+# Hugging Face Space: the package (from the repository) + the demo extra. Pinned once the package is published.
+gradio>=5
+spaces
