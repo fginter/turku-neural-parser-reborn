@@ -119,7 +119,9 @@ class Store:
                               target_modules=targets)
         if self.encoder is None:  # as in training
             self.encoder = get_peft_model(self.base, lora("all-linear"), adapter_name=name)
-            self.targets = set(self.encoder.peft_config[name].target_modules)  # 'all-linear' resolved
+            self.targets = self.encoder.peft_config[name].target_modules  # 'all-linear' resolved to module names
+            assert not isinstance(self.targets, str), f"peft did not resolve target_modules: {self.targets!r}"
+            self.targets = set(self.targets)
         else:  # explicit names: 'all-linear' would be re-resolved on a model that already has LoRA wrappers
             self.encoder.add_adapter(name, lora(self.targets))
         sd = {k[len("encoder."):].replace(".default.", f".{name}."): v for k, v in state.items()
