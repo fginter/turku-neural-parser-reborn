@@ -125,3 +125,27 @@
   "a sentence may end unpunctuated". In treebanks whose ends are ~100% punctuated (ga_idt keeps titles and verse inside the
   next sentence) this produced only spurious splits. Applied only if < 95% of train ends are punctuated. Dev Sentences
   (2 seeds): ga +2.25 (99.5, Trankit-L 98.2), de +0.57, vi +0.38, fr +0.14, he 0. Old-recipe seed noise up to 2 points.
+- **UD 2.18 data (2026-11-14).** LINDAT was down, so the 28 treebanks come from the GitHub `r2.18` tags; `.txt` is
+  generated with UD `tools/conllu_to_text.pl --language xx`. Validated on UD 2.5: 83/84 files byte-identical to the
+  release; et_edt train differs by one line break after an overlong URL (the old tool's wrap; the new file is more
+  faithful). Split train files are merged as the release does (cs_pdtc 12 parts, ru_syntagrus 3). **ar_padt dev
+  has an empty node inside a multiword token (`48-49` / `48.1`), which `conll18_ud_eval.py` cannot load**; the 11
+  empty-node lines were removed from the dev gold (basic metrics ignore empty nodes; original kept as `.orig`).
+  Train has the same pattern (our reader drops empty nodes); test is clean.
+- **Slurm `aftercorr` can drop array tasks silently.** In the UD 2.18 build, 6 of 28 raw tasks (15, 23–27) never ran
+  and left no accounting record, although their seg and parser tasks completed. After every dependent array, check
+  per-task outputs, not just the queue.
+- **Stanza 1.15 on UD 2.18 (2026-11-14, 27/28 treebanks, ar pending).** Three configurations: `default`,
+  `default_accurate` (transformer only for POS + depparse, 20/28 languages; tokenizer and lemmatizer never), and
+  `tb` = treebank-matched models preferring transformer > charlm > nocharlm (the controlled comparison; Stanza's
+  defaults are multi-treebank "combined" models for fi en fr ja de he it es el and other treebanks for grc, fa).
+  Ours vs `tb`, paired bootstrap per treebank + Wilcoxon: LAS 25/27 wins (24 significant, 0 significant losses,
+  mean +3.60), Lemmas 27/27 (26 sig.), BLEX 26/27, UPOS +1.17, UFeats +1.29. Significant losses only on ur_udtb
+  tagging (UFeats −1.15, MLAS −1.30; Stanza uses MuRIL-large), id_gsd UPOS −0.33 and tr_imst AllTags; hi_hdtb ties
+  on everything. We win even against large language-specific encoders (en ELECTRA-large +0.87 LAS, fr
+  CamemBERT-large +1.20, vi PhoBERT-large +8.53). Speed (test raw text, excl. loading): GPU, ours 1.6–5.5k tok/s vs
+  Stanza `tb` 0.35–3.6k (faster on every treebank); CPU 8 threads, fi/en/fr: ours 177/129/222 tok/s, Stanza `tb`
+  39/45/17, Stanza `default` 159/168/208. Stanza quirks: overlong tokens are written as `<UNK>` (restored from
+  MISC offsets before scoring, `tools/stanza_fix_unk.py`); `default_accurate` ja crashes (`KeyError: 'INTJ'`).
+  Tables: `$BASE/runs/signif/ud218_{tb,default_accurate,default}/table.{md,html,tex}`, `speed.md`
+  (`bash tools/compare_stanza.sh logs/stanza_ud218_3086742.out`).
