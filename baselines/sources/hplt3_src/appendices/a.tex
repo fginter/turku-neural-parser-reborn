@@ -1,0 +1,44 @@
+\section{Evaluation of monolingual encoder and encoder--decoder models}
+\label{ax:models}
+T5 training happened before language identification manual inspection, which revealed issues with Asturian, Bosnian, and Croatian. Thus, we did not train GPT-BERT on these languages. A significant part of Asturian corpus turned out to be in fact Spanish (according to reports from native speakers). Serbian in Latin script class was missing from HPLT 3.0 language identifier, which caused documents in this language to be mostly classified as Bosnian, and sometimes also Croatian. We leave training GPT-BERTs on Bosnian, Croatian, and Serbian in Latin script for future work.
+
+\subsection{MultiBLIMP}
+MultiBLIMP does not differentiate Bosnian and Croatian in Latin script, thus we used the same `hbs' subset to evaluate Bosnian and Croatian T5 models. 
+
+MultiBLIMP contains two Albanian varieties, Tosk and Gneg one. Our T5 model was only evaluated for the Tosk one.
+
+MultiBLIMP lacks Chinese, Japanese, Indonesian, Korean, Luxembourgish, Norwegian (we use NoCOLA to compensate for that), Serbian in Cyrillic script, Swahili, Thai, Vietnamese.
+
+\subsection{Named Entity Recognition}
+%Hyperparameters for \texttt{google/mt5-base} NER fine-tuning were chosen by performance of the Albanian model on the corresponding validation split of WikiAnn.
+
+% \begin{table*}
+%   \centering\smaller
+%   \begin{tabular*}{\columnwidth}{l|ll}
+%     \toprule
+%     \textbf{Parameter} 
+%      & \textbf{T5 \HPLT} &
+%      \textbf{mt5-base} \\
+%     \midrule
+%     \textbf{Learning rate}  & 5e-5 & 5e-4  \\
+%     \textbf{Batch size} & & 5 \\
+%     \textbf{Epoch} & 5 & 5 \\
+%     \bottomrule
+%   \end{tabular*}
+%   \caption{T5 fine-tuning for NER hyperparameters.}
+%   \label{tb:t5-ner-hparam}
+% \end{table*}
+
+In HPLT 2.0, Bosnian NER was tested on Croatian. We tested \texttt{google/mt5-base} on Bosnian.
+
+On average, \HPLT\ T5 models achieve the same performance as HPLT BERTs on the NER task, while at the same time possessing all the advantages of encoder--decoder models in comparison to encoder-only architectures; they also outperform both mT5 models on the MultiBLIMP task.
+
+\subsection{Universal Dependencies}
+
+We use UD version 2.13 for most languages, to ensure comparability with HPLT 1.2 and HPLT 2.0 models. For \texttt{kat\_Geor} (Georgian), we use version 2.15, for \texttt{tha\_Thai} (Thai) and \texttt{ara\_Arab} (Arabic) we use version 2.17. For Albanian, Luxembourgish, Northern Kurdish, Serbian and Tatar, UD lacks datasets or they are too small to meaningfully fine-tune our models, so we skip these languages.
+
+We release the fine-tuned UD parsers at \url{https://huggingface.co/collections/HPLT/ud-parsers}.
+
+\input{tables/gpt-bert-full}
+\input{tables/gpt-bert-multiblimp}
+\input{tables/t5-full}

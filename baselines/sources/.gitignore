@@ -1,0 +1,8 @@
+# hplt3_src/ is the unpacked arXiv tarball (tar -xzf hplt3_2511.01066.tar.gz -C hplt3_src); keep only the files we read
+/hplt3_src/*
+!/hplt3_src/tables/
+/hplt3_src/tables/*
+!/hplt3_src/tables/gpt-bert-full.tex
+!/hplt3_src/appendices/
+/hplt3_src/appendices/*
+!/hplt3_src/appendices/a.tex
