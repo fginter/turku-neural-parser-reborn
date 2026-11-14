@@ -1,0 +1,16 @@
+# variant treebank code seed  (punctuation-drop augmentation only where <95% of train sentence ends are punctuated;
+# all five below switch it off. Baselines: <code>_seg_s1 (+ fi/en/fr _seg_s2); "base" rows add the missing s2 baselines)
+new UD_Irish-IDT ga_idt 1
+new UD_Irish-IDT ga_idt 2
+new UD_French-GSD fr_gsd 1
+new UD_French-GSD fr_gsd 2
+new UD_Hebrew-HTB he_htb 1
+new UD_Hebrew-HTB he_htb 2
+new UD_German-GSD de_gsd 1
+new UD_German-GSD de_gsd 2
+new UD_Vietnamese-VTB vi_vtb 1
+new UD_Vietnamese-VTB vi_vtb 2
+base UD_Irish-IDT ga_idt 2
+base UD_Hebrew-HTB he_htb 2
+base UD_German-GSD de_gsd 2
+base UD_Vietnamese-VTB vi_vtb 2
