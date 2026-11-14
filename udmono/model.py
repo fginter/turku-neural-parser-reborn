@@ -95,7 +95,7 @@ class UDModel(nn.Module):
         self.lab_dep, self.lab_head = mlp(d, l, hdrop), mlp(d, l, hdrop)
         self.lab_U = nn.Parameter(torch.zeros(len(vocabs.deprel), l, l))
         self.lab_lin = nn.Linear(2 * l, len(vocabs.deprel))
-        self.dec = CharDecoder(vocabs, d)
+        self.dec = CharDecoder(vocabs, d, tags_after=cfg.get("lemma_tags_after", False))
         self.task_lemma = vocabs.tags.get(TASK_LEMMA)
         self.task_mwt = vocabs.tags.get(TASK_MWT)
 

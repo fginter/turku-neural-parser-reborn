@@ -5,6 +5,7 @@ optional, so the same module trains on treebank words (context vector + tags) an
 context-free lexicon entries (tags only):
 
   source sequence : [task] [UPOS=..] [Feat=Val]... chars      (tags optional)
+                    or, with tags_after: [task] chars [UPOS=..] [Feat=Val]...  (Universal Lemmatizer order)
   decoder init    : f(context vector or learned null, source summary)
   output dist     : g_gen * P_vocab + g_copy * Copy(src) + g_low * Copy(lower(src))
 """
@@ -24,8 +25,9 @@ class Example:
 
 
 class CharDecoder(nn.Module):
-    def __init__(self, vocabs, cond_dim, emb=128, hid=256, dec=512, dropout=0.2):
+    def __init__(self, vocabs, cond_dim, emb=128, hid=256, dec=512, dropout=0.2, tags_after=False):
         super().__init__()
+        self.tags_after = tags_after
         self.V = len(vocabs.chars)
         self.vocabs = vocabs
         self.src_emb = nn.Embedding(self.V + len(vocabs.tags), emb, padding_idx=PAD)
@@ -59,13 +61,14 @@ class CharDecoder(nn.Module):
                     oov[ch] = V + len(oov)
                 return oov[ch]
 
-            prefix = [V + e.task] + [V + t for t in e.tags]
+            tags = [V + t for t in e.tags]
+            prefix, suffix = ([V + e.task], tags) if self.tags_after else ([V + e.task] + tags, [])
             chars = list(e.src)
-            src = prefix + [self._char_id(c) for c in chars]
-            ok = [0] * len(prefix) + [1] * len(chars)
-            ex = [0] * len(prefix) + [ext_id(c) for c in chars]
+            src = prefix + [self._char_id(c) for c in chars] + suffix
+            ok = [0] * len(prefix) + [1] * len(chars) + [0] * len(suffix)
+            ex = [0] * len(prefix) + [ext_id(c) for c in chars] + [0] * len(suffix)
             lows = [c.lower() if len(c.lower()) == 1 else c for c in chars]
-            exl = [0] * len(prefix) + [ext_id(c) for c in lows]
+            exl = [0] * len(prefix) + [ext_id(c) for c in lows] + [0] * len(suffix)
             srcs.append(src); copy_ok.append(ok); ext.append(ex); ext_low.append(exl); oovs.append(oov)
             if e.tgt is not None:
                 t = []
