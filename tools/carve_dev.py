@@ -3,9 +3,10 @@
 python3 tools/carve_dev.py SRC OUT [--frac 0.1] [--max-dev 1000] [--c2t $BASE/data/ud-tools/conllu_to_text.pl]
                                    [--dry-run [--force CODE ...]]
 - Treebanks with dev: OUT/<TB>/ holds symlinks to the original files (nothing copied, nothing changed).
-- Treebanks with train but no dev (owner decision 2026-11-14, option A): the last documents of train (by '# newdoc')
-  become dev, about --frac of the train sentences and at most --max-dev; without document markers, or when the
-  last document alone is too big, the cut is at a sentence boundary. The *.txt of the new train and dev are
+- Treebanks with train but no dev (owner decision 2026-11-14, option A): every k-th document (or 20-sentence chunk
+  when there are no usable '# newdoc' markers) becomes dev, spread evenly through the file because train files are
+  often ordered by source/genre/date; about --frac of the sentences, at most --max-dev. Where a split skips removed
+  sentences a '# newpar' is added, so the regenerated text has a paragraph break there. The *.txt of the new train and dev are
   regenerated with UD's conllu_to_text.pl (the release tool); test is a symlink, untouched. OUT/<TB>/CARVED.txt
   records the numbers.
 - Treebanks without train are skipped (nothing to train).
@@ -43,22 +44,48 @@ def blocks(path):
     return out
 
 
-def cut_point(sents):
-    """Index where dev starts: the last documents reaching the target size, else a sentence boundary."""
+CHUNK = 20  # sentences per unit (fewer for small treebanks) when a treebank has no usable document markers
+
+
+def split_units(sents):
+    """Dev = every k-th unit, spread evenly through the file (files are often ordered by source/genre/date, so a
+    contiguous tail would be one genre only). Units: documents ('# newdoc') if there are at least 50 of them and none
+    is huge, else chunks of min(CHUNK, n // 50) consecutive sentences (at least 1). k >= 1/frac, raised until dev <= --max-dev sentences.
+    Returns (train indices, dev indices, description)."""
     n = len(sents)
-    target = max(1, min(a.max_dev, round(a.frac * n)))
     starts = [i for i, s in enumerate(sents) if any(l.startswith("# newdoc") for l in s.splitlines())]
-    doc_cut = None
-    for i in reversed(starts):
-        if i == 0:
+    if starts and starts[0] != 0:
+        starts = [0] + starts
+    units = [(st, en) for st, en in zip(starts, starts[1:] + [n])] if starts else []
+    if len(units) >= 50 and max(en - st for st, en in units) <= max(3 * a.frac * n, CHUNK):
+        kind = "documents"
+    else:
+        c = max(1, min(CHUNK, n // 50))
+        units, kind = [(i, min(i + c, n)) for i in range(0, n, c)], f"{c}-sentence chunks"
+    k = max(2, round(1 / a.frac))
+    while True:
+        dev_units = [u for j, u in enumerate(units) if j % k == k // 2]
+        if sum(en - st for st, en in dev_units) <= a.max_dev or k > len(units):
             break
-        if n - i >= target:
-            doc_cut = i
-            break
-    # accept a document cut only if it does not overshoot the target by more than 50%
-    if doc_cut is not None and n - doc_cut <= 1.5 * target:
-        return doc_cut, "document"
-    return n - target, "sentence"
+        k += 1
+    dev = {i for st, en in dev_units for i in range(st, en)}
+    if not dev:  # tiny treebank: one unit in the middle
+        st, en = units[len(units) // 2]
+        dev = set(range(st, en))
+    return [i for i in range(n) if i not in dev], sorted(dev), f"1 in {k} of {len(units)} {kind}"
+
+
+def with_breaks(sents, idx):
+    """Blocks for one split; where the split jumps over removed sentences, the next sentence gets '# newpar' (unless
+    it starts a document or paragraph) so the regenerated .txt has a paragraph break, not glued-together text."""
+    out = []
+    for j, i in enumerate(idx):
+        blk = sents[i]
+        if j > 0 and idx[j - 1] != i - 1 and not any(l.startswith(("# newdoc", "# newpar"))
+                                                      for l in blk.splitlines()):
+            blk = "# newpar\n" + blk
+        out.append(blk)
+    return out
 
 
 def text(conllu, lang, txt):
@@ -98,17 +125,17 @@ for d in sorted(glob.glob(os.path.join(a.src, "UD_*"))):
             link_all(d, od)
         continue
     sents = blocks(train[0])
-    k, how = cut_point(sents)
+    tr_idx, dv_idx, how = split_units(sents)
     n_carve += 1
-    msg = (f"{tb}: train {len(sents)} -> train {k} + dev {len(sents) - k} "
-           f"({100 * (len(sents) - k) / len(sents):.1f}%, cut at {how} boundary)")
+    msg = (f"{tb}: train {len(sents)} -> train {len(tr_idx)} + dev {len(dv_idx)} "
+           f"({100 * len(dv_idx) / len(sents):.1f}%, {how})")
     print(("PLAN " if a.dry_run else "CARVED ") + msg, flush=True)
     if a.dry_run:
         continue
     os.makedirs(od, exist_ok=True)
     mine = {f"{code}-ud-train.conllu", f"{code}-ud-train.txt", f"{code}-ud-dev.conllu", f"{code}-ud-dev.txt"}
     link_all(d, od, skip=mine)
-    for split, part in (("train", sents[:k]), ("dev", sents[k:])):
+    for split, part in (("train", with_breaks(sents, tr_idx)), ("dev", with_breaks(sents, dv_idx))):
         p = os.path.join(od, f"{code}-ud-{split}.conllu")
         with open(p, "w", encoding="utf-8") as f:
             f.writelines(part)
