@@ -21,6 +21,10 @@ for CFG in tb default_accurate default; do
     [ -z "$TB" ] && continue
     U=$R/runs/xlm-roberta-large/${C}_$SUF/test.raw.conllu; T=$R/runs/stanza-1.15/$CFG/$C/test.conllu
     [ -s $U ] && [ -s $T ] || { echo "missing pair $CFG $C"; continue; }
+    # Stanza writes '<UNK>' for overlong tokens; restore their forms so the scorer accepts the file
+    if grep -q $'\t<UNK>\t' $T; then
+      python3 tools/stanza_fix_unk.py $T $G/$TB/$C-ud-test.txt > ${T%.conllu}.unkfixed.conllu; T=${T%.conllu}.unkfixed.conllu
+    fi
     [ -s $OUT/$C.json ] && [ $OUT/$C.json -nt $U ] && [ $OUT/$C.json -nt $T ] && continue
     python3 tools/signif.py pair --gold $G/$TB/$C-ud-test.conllu --a $U --b $T --names udmono stanza-$CFG \
       --label $C --json $OUT/$C.json > /dev/null || echo "PAIR FAILED $CFG $C"
