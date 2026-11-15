@@ -98,7 +98,10 @@ def main(argv=None):
     d.set_defaults(func=_download)
 
     a = ap.parse_args(argv)
-    a.func(a, ap)
+    try:
+        a.func(a, ap)
+    except OSError as e:  # missing input file, model root, unwritable output: a message, not a traceback
+        ap.exit(1, f"udmono: error: {e}\n")
 
 
 if __name__ == "__main__":
