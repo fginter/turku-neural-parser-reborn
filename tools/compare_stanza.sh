@@ -21,7 +21,7 @@ for CFG in tb default_accurate default; do
   mkdir -p $OUT
   awk -F'\t' -v c=$CFG 'NR==1 {print "code\tmark"} $1==c {print $2 "\t" ($5=="none" ? "†" : "")}' \
     $S/${P}stanza_summary.tsv > $OUT/marks.tsv
-  grep -v '^#' $LIST | while read -r TB C; do
+  grep -v '^#' $LIST | { while read -r TB C; do
     [ -z "$TB" ] && continue
     U=$R/runs/xlm-roberta-large/${C}_$SUF/test.raw.conllu; T=$R/runs/stanza-1.15/$CFG/$C/test.conllu
     [ -s $U ] && [ -s $T ] || { echo "missing pair $CFG $C"; continue; }
@@ -33,8 +33,7 @@ for CFG in tb default_accurate default; do
     while [ $(jobs -rp | wc -l) -ge $J ]; do wait -n; done
     python3 tools/signif.py pair --gold $G/$TB/$C-ud-test.conllu --a $U --b $T --names udmono stanza-$CFG \
       --label $C --json $OUT/$C.json > /dev/null || echo "PAIR FAILED $CFG $C" &
-  done
-  wait
+  done; wait; }  # the loop runs in the pipe's subshell: wait there for its background pairs
   ls $OUT/*.json >/dev/null 2>&1 || { echo "no pairs for $CFG"; continue; }
   python3 tools/signif_md.py $OUT/*.json --marks $OUT/marks.tsv > $OUT/table.md
   python3 tools/signif.py table $OUT/*.json --format html > $OUT/table.html
