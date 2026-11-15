@@ -46,6 +46,18 @@ set. Compare each tool only on its own UD version, and train ours on the same ve
 Not comparable (cite at most): UniDive 2025 morpho-syntactic parsing shared task (different
 representation; its best system used Stanza for tokenization); single-language systems (LatinPipe, Thai TUD, etc.).
 
+### Status (2026-11-14)
+- **Trankit (UD 2.5):** rerun ourselves on all 90 treebanks (large and base; fi_tdt within 0.01 of the published
+  numbers). Ours vs Trankit-large on 28 treebanks: 0 significant losses on any tagging or parsing metric.
+- **Stanza:** run ourselves, **Stanza 1.15 on UD 2.18** (its training data), configurations `default`,
+  `default_accurate` and treebank-matched `tb`; our models retrained on UD 2.18 for this table. Results and
+  protocol in DESIGN.md Findings.
+- **UDPipe 2:** no models newer than UD 2.15 exist, so we cite the published 2.15 numbers (`baselines/udpipe2_ud215.tsv`,
+  source in the file) with a version caveat; no runs of our own.
+- **HPLT 3.0:** paper numbers only (`baselines/hplt_ud213.tsv`, Table 4 of arXiv 2511.01066); compared against our
+  gold-tokenization numbers, versions differ (UD 2.13 vs ours).
+- Stanza 1.0 (UD 2.5) and UDPipe 2 (UD 2.6) published numbers are in `baselines/` for related work.
+
 ## 3. Rules for every results table
 - Each number carries: source (URL plus table or page), UD version, input setting (raw or gold tokens),
   and model size (base or large).

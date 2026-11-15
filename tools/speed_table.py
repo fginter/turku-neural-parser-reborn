@@ -1,6 +1,6 @@
 """Speed table, UD 2.18 test raw text: udmono vs Stanza configs, tokens/s excluding model loading.
-python3 tools/speed_table.py <stanza_summary.tsv> [ours-suffix=ud218_raw] [treebank-list]
-udmono GPU numbers come from the raw-run logs (logs/udmono_u218raw_*.out, line "TIME load=.. | parse=..s (N tok/s"
+python3 tools/speed_table.py <stanza_summary.tsv> [ours-suffix=ud218_raw] [treebank-list] [gpu-log-glob]
+udmono GPU numbers come from the raw-run logs (default logs/udmono_u218raw_*.out; the release build: logs/udmono_r40_*.out, line "TIME load=.. | parse=..s (N tok/s"
 before "RAW test"); CPU numbers from logs/udmono_u218cpu_*.out (same format). Stanza numbers from the TSV of
 tools/stanza_log.py. Same input text, same GH200 node type; CPU = 8 threads on the node's Grace CPU."""
 import csv
@@ -32,7 +32,7 @@ def ours(pattern):
 st = {}
 for r in csv.DictReader(open(summary, encoding="utf-8"), delimiter="\t"):
     st[(r["config"], r["code"])] = r
-gpu, cpu = ours("logs/udmono_u218raw_*.out"), ours("logs/udmono_u218cpu_*.out")
+gpu, cpu = ours(sys.argv[4] if len(sys.argv) > 4 else "logs/udmono_u218raw_*.out"), ours("logs/udmono_u218cpu_*.out")
 cfgs = ["default", "default_accurate", "tb"]
 
 

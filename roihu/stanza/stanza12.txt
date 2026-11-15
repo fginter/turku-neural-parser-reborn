@@ -1,0 +1,12 @@
+UD_Latin-ITTB la_ittb
+UD_Slovenian-SSJ sl_ssj
+UD_English-GUM en_gum
+UD_Dutch-Alpino nl_alpino
+UD_Portuguese-Bosque pt_bosque
+UD_Croatian-SET hr_set
+UD_Bulgarian-BTB bg_btb
+UD_Chinese-GSDSimp zh_gsdsimp
+UD_Armenian-ArmTDP hy_armtdp
+UD_Swedish-Talbanken sv_talbanken
+UD_Wolof-WTB wo_wtb
+UD_Maltese-MUDT mt_mudt
