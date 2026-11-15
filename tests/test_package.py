@@ -7,7 +7,7 @@ Checks (FAIL = broken promise, WARN = worth knowing, not a release blocker):
   2. batch size: batch_size=1 vs 64 give the same output (WARN if not: padding numerics)
   3. input formats on gold test data: conllu (tokens and comments kept; keep=all reproduces the input columns),
      tokenized == conllu given the same tokens, sentences (one output sentence per input line, text preserved),
-     metadata and paragraph marks, CoNLL-U with empty nodes (WARN: dropped)
+     metadata and paragraph marks, CoNLL-U with empty nodes (kept with keep=words,deps, else dropped)
   4. torture cases (tests/torture.py) through the packs API on non-Latin treebanks: the invariants of torture.check
   5. API errors: unknown treebank, language code, no treebank loaded -> clear exceptions
   6. CLI: stdin -> stdout, list, bad treebank and missing file -> non-zero exit with a message, no traceback
@@ -136,10 +136,13 @@ if en:
     if withe:
         src = "\n\n".join(withe[:20]) + "\n\n"
         try:
-            o = nlp.parse_conllu(src, keep=("misc", "deps"), treebank=en).conllu
             n_in = sum(1 for l in src.splitlines() if l and l.split("\t")[0].count(".") == 1)
-            n_out = sum(1 for l in o.splitlines() if l and l.split("\t")[0].count(".") == 1)
-            (ok if n_out == n_in else warn)(f"en_ewt conllu with {n_in} empty nodes: {n_out} in the output")
+            for keep in (("misc",), ("words", "deps", "misc")):
+                o = nlp.parse_conllu(src, keep=keep, treebank=en).conllu
+                n_out = sum(1 for l in o.splitlines() if l and l.split("\t")[0].count(".") == 1)
+                want = n_in if "deps" in keep else 0
+                (ok if n_out == want else fail)(f"en_ewt conllu with {n_in} empty nodes, keep={','.join(keep)}: "
+                                                f"{n_out} in the output (want {want})")
         except Exception as e:  # noqa: BLE001
             fail(f"en_ewt conllu with empty nodes crashed: {type(e).__name__}: {e}")
 
