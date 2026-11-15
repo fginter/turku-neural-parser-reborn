@@ -1,0 +1,82 @@
+# Model packs: format and distribution
+
+A **pack** is everything one treebank's models need on top of the shared base encoder. A **model root** is a
+directory (local, or a Hugging Face Hub model repo) of packs plus a catalog. Code: `udmono/packs.py`.
+
+## Layout
+
+```
+<root>/
+  catalog.json
+  fi_tdt/
+    meta.json
+    parser.safetensors    parser_config.json    vocabs.json
+    seg.safetensors       seg_config.json
+  en_ewt/
+    …
+```
+
+- **Directory name = UD treebank code** (`fi_tdt`): the prefix of the treebank's `*-ud-train.conllu`.
+  Treebanks are only ever named by this code. There are no language-code defaults yet (`fi` is rejected, with a
+  list of the `fi_*` treebanks available).
+- **`*.safetensors`:** the trained state dict as saved by training, fp32, keys unchanged:
+  - `encoder.…lora_A/B.default.weight` are the LoRA weights;
+  - everything else is heads (tagger, parser, char decoder, segmenter head).
+  - Only trainable parameters are stored; the base encoder weights are not in a pack.
+- **`parser_config.json` / `seg_config.json`:** the training configuration. `encoder` (HF id of the base model) and
+  `lora_r` must agree across all packs loaded into one `Pipeline`. The other keys select model variants (e.g.
+  `feats_mode`, `lemma_tags_after`), so old packs keep loading as the code evolves.
+- **`vocabs.json`:** the parser's label sets (UPOS, XPOS, FEATS bundles, deprels, characters, decoder tags), which
+  are treebank-specific.
+- **`meta.json`:**
+
+  ```json
+  {"format": 1, "code": "fi_tdt", "language": "fi", "language_name": "Finnish", "treebank": "UD_Finnish-TDT",
+   "ud_version": "2.18", "license": "CC BY-SA 4.0", "train_sentences": 12217,
+   "dev_scores": {"parser": {"UPOS": …, "Lemmas": …, "LAS": …, …}, "segmenter": {"Tokens": …, "Sentences": …, "Words": …}}}
+  ```
+
+  - `license` is copied from the treebank README: a model trained on a treebank inherits its license terms.
+  - `dev_scores`: the selected checkpoints' dev scores. The parser's are on gold tokens, the segmenter's on raw
+    dev text.
+- **`catalog.json`:** `{"format": 1, "treebanks": {code: {language, language_name, treebank, ud_version, license,
+  train_sentences}}}`.
+  - Written by `python -m udmono.packs catalog ROOT`.
+  - A local root without one works too: the catalog is then built from the packs present, so copying a few pack
+    directories is enough.
+
+## Loading
+
+```python
+nlp = Pipeline(["fi_tdt", "en_ewt"], models="ROOT")   # or models="org/repo" on the Hub
+```
+
+1. **Catalog.** Read `catalog.json`. From the Hub only that file is downloaded at first, then each pack when it
+   is first used (`huggingface_hub.snapshot_download` with `allow_patterns`, so it is cached).
+2. **Base encoder.** Loaded once from the HF Hub cache (`encoder` in the config).
+3. **Adapters.** Every (treebank, stage) becomes a named peft adapter, `fi_tdt__parse` and `fi_tdt__seg`. The
+   first adapter resolves peft's `all-linear` target set; later adapters reuse that resolved module list.
+4. **Heads.** Each treebank's heads are separate small modules that point at the shared encoder.
+5. **Switching.** Before each stage the right adapter is activated. Nothing is copied or reloaded.
+
+## Exporting
+
+From training run directories (`<code>_<tag>_parser/` with `model.pt`, `config.json`, `vocabs.json`,
+`scores.json`; `<code>_<tag>_seg/` with `seg.pt`, `seg_config.json`, `seg_scores.json`):
+
+```bash
+python -m udmono.packs export --parser RUN_parser --seg RUN_seg --ud-dir UD_Finnish-TDT --ud-version 2.18 --out ROOT
+python -m udmono.packs catalog ROOT
+# a whole build:
+bash tools/export_packs.sh roihu/release40.txt r218 $BASE/packs/r218 $BASE/data/ud-2.18/prep
+```
+
+Use the `--ud-dir` the model was trained on. It supplies the code, language, license and train size; with
+`prep/`, a carved dev split is reflected in `train_sentences`.
+
+## Hub repository (planned)
+
+- One model repo with the layout above, plus a README model card. The card lists per-treebank licenses and test
+  scores, and states that every pack needs `FacebookAI/xlm-roberta-large`.
+- Versioning: one repo revision (tag) per release, e.g. `ud2.18-v1`. `meta.json` records the UD version.
+- Name: open (`udmono` is a placeholder; `DEFAULT_MODELS` in `packs.py`, override with `$UDMONO_MODELS`).

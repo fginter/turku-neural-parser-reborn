@@ -226,8 +226,8 @@ def export(parser_dir, seg_dir, ud_dir, ud_version, out_root):
         if stage == "parse":
             _save_json(_load_json(os.path.join(src, "vocabs.json")), os.path.join(out, "vocabs.json"))
         sc = os.path.join(src, "scores.json" if stage == "parse" else "seg_scores.json")
-        if os.path.exists(sc):
-            meta["dev_scores"].update(_load_json(sc))
+        if os.path.exists(sc):  # {"dev": {metric: F1}}; parser scores are on gold tokens, segmenter on raw dev text
+            meta["dev_scores"]["parser" if stage == "parse" else "segmenter"] = _load_json(sc).get("dev", {})
     _save_json(meta, os.path.join(out, "meta.json"))
     return out
 
