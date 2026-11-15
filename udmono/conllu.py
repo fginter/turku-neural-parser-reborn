@@ -1,8 +1,8 @@
 """Minimal CoNLL-U reader/writer. No third-party dependencies.
 
 A Sentence holds comments and a list of surface Tokens; each Token holds one or
-more syntactic Words (more than one = multiword token). Empty nodes (ID with '.')
-are dropped on read.
+more syntactic Words (more than one = multiword token). Empty nodes (ID with '.', enhanced UD) are kept aside
+in Sentence.empties as (preceding word id, columns) and written back after that word; they are not Words.
 """
 
 ID, FORM, LEMMA, UPOS, XPOS, FEATS, HEAD, DEPREL, DEPS, MISC = range(10)
@@ -42,10 +42,11 @@ class Token:
 
 
 class Sentence:
-    __slots__ = ("comments", "tokens")
+    __slots__ = ("comments", "tokens", "empties")
 
-    def __init__(self, comments, tokens):
+    def __init__(self, comments, tokens, empties=None):
         self.comments, self.tokens = comments, tokens
+        self.empties = empties if empties is not None else []  # [(word id it follows, 10 columns)]
 
     @property
     def words(self):
@@ -73,13 +74,13 @@ def read_conllu(path):
 
 
 def _read(f, path):
-    sents, comments, tokens, pending = [], [], [], None  # pending = [end_id, Token]
+    sents, comments, tokens, empties, pending = [], [], [], [], None  # pending = [end_id, Token]
     for line in f:
         line = line.rstrip("\n")
         if not line:
             if tokens:
-                sents.append(Sentence(comments, tokens))
-            comments, tokens, pending = [], [], None
+                sents.append(Sentence(comments, tokens, empties))
+            comments, tokens, empties, pending = [], [], [], None
             continue
         if line.startswith("#"):
             comments.append(line)
@@ -88,6 +89,7 @@ def _read(f, path):
         if len(cols) != 10:
             raise ValueError(f"{path}: bad line: {line!r}")
         if "." in cols[ID]:
+            empties.append((int(cols[ID].split(".")[0]), cols))
             continue
         if "-" in cols[ID]:
             a, b = cols[ID].split("-")
@@ -104,7 +106,7 @@ def _read(f, path):
         else:
             tokens.append(Token(cols[FORM], cols[MISC], [w]))
     if tokens:
-        sents.append(Sentence(comments, tokens))
+        sents.append(Sentence(comments, tokens, empties))
     return sents
 
 
@@ -116,6 +118,11 @@ def write_conllu(sents, path_or_file):
     for s in sents:
         for c in s.comments:
             print(c, file=f)
+        after = {}
+        for k, cols in s.empties:
+            after.setdefault(k, []).append(cols)
+        for cols in after.get(0, ()):
+            print("\t".join(cols), file=f)
         wid = 1
         for t in s.tokens:
             if t.is_mwt:
@@ -126,6 +133,8 @@ def write_conllu(sents, path_or_file):
                 if not t.is_mwt:
                     cols[MISC] = t.misc or "_"
                 print("\t".join(cols), file=f)
+                for e in after.get(wid, ()):
+                    print("\t".join(e), file=f)
                 wid += 1
         print(file=f)
     if close:

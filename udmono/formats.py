@@ -129,7 +129,8 @@ def merge_kept(inp, pred, keep):
     """Copy kept columns from input sentences into predictions. Word-level columns are copied per token only where
     the input and the prediction split the token into the same number of words (always true with 'words'). 'tree'
     keeps HEAD/DEPREL only if the input has a complete valid tree and the words align 1:1. Kept columns are copied
-    verbatim, '_' included (in UD '_' is a value, e.g. FEATS '_' = no features): keep only columns that are annotated."""
+    verbatim, '_' included (in UD '_' is a value, e.g. FEATS '_' = no features): keep only columns that are annotated.
+    Empty nodes (enhanced UD) are kept with 'deps' (and an aligned word split, e.g. 'words,deps'), else dropped."""
     keep = set(keep)
     for s_in, s_out in zip(inp, pred):
         aligned = len(s_in.tokens) == len(s_out.tokens) and all(
@@ -146,6 +147,7 @@ def merge_kept(inp, pred, keep):
         if "deps" in keep and aligned:  # enhanced graph refers to word ids: only with a 1:1 word alignment
             for wa, wb in zip(s_in.words, s_out.words):
                 wb.cols[8] = wa.cols[8]
+            s_out.empties = list(s_in.empties)  # empty nodes belong to the enhanced graph
         if "tree" in keep and aligned:
             heads = [w.head for w in s_in.words]
             if _valid_tree(heads):

@@ -77,7 +77,7 @@ def main(argv=None):
     p.add_argument("-t", "--treebank", help="UD treebank code, e.g. fi_tdt (see: udmono list)")
     p.add_argument("-o", "--output", default="-", help="output file (default: stdout)")
     p.add_argument("-f", "--input-format", choices=FORMATS, default="text")
-    p.add_argument("--keep", default="misc", help=f"conllu input: columns copied from the input ({','.join(KEEP)})")
+    p.add_argument("--keep", default="misc", help=f"conllu input: columns copied from the input ({','.join(KEEP)}); empty nodes are kept with words,deps")
     p.add_argument("--comment-lines", action="store_true",
                    help="text format: lines starting with '# ' are metadata, not text")
     p.add_argument("--encoding-errors", choices=("strict", "replace"), default="strict",

@@ -19,11 +19,14 @@ Every parse_* returns a Document: a list of conllu.Sentence with .conllu (the Co
 loads a new) treebank; default: the last one loaded. The segmenter is needed only for text and sentence input.
 """
 import io
+import logging
 
 import torch
 
 from . import formats
 from .conllu import read_conllu, write_conllu
+
+log = logging.getLogger("udmono")
 
 
 class Document(list):
@@ -186,8 +189,11 @@ class Pipeline:
         bad = set(keep) - set(formats.KEEP)
         if bad:
             raise ValueError(f"unknown keep option(s) {sorted(bad)}; choose from {formats.KEEP}")
-        pred = self._predict(sents, keep_words="words" in keep)
-        return Document(formats.merge_kept(sents, pred, keep))
+        pred = formats.merge_kept(sents, self._predict(sents, keep_words="words" in keep), keep)
+        lost = sum(len(s.empties) for s in sents) - sum(len(s.empties) for s in pred)
+        if lost:
+            log.warning("%d empty nodes (enhanced UD) dropped; keep them with keep=('words', 'deps', ...)", lost)
+        return Document(pred)
 
     def parse_lines(self, text, fmt, comment_lines=True, treebank=None):
         """Line formats ('sentences', 'tokenized') from a string, with '# ' comment lines and blank-line paragraphs."""

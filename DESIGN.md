@@ -177,3 +177,8 @@
   MISC offsets before scoring, `tools/stanza_fix_unk.py`); `default_accurate` ja crashes (`KeyError: 'INTJ'`).
   Tables: `$BASE/runs/signif/ud218_{tb,default_accurate,default}/table.{md,html,tex}`, `speed.md`
   (`bash tools/compare_stanza.sh logs/stanza_ud218_3086742.out`).
+- **Empty nodes in CoNLL-U input (2026-11-15).** They used to be dropped on read, silently. Now `conllu.Sentence.empties`
+  holds them as (preceding word id, columns) and the writer puts them back in place, so read → write is
+  byte-identical (en_ewt, fi_tdt, cs_pdtc test, ar_padt dev with an empty node inside an MWT;
+  `tests/test_conllu.py`). We don't predict the enhanced graph, so parse output keeps them only with `--keep deps`
+  and an aligned word split (`words,deps`). Otherwise they are dropped with a warning.
