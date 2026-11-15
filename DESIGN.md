@@ -141,3 +141,12 @@
   "a sentence may end unpunctuated". In treebanks whose ends are ~100% punctuated (ga_idt keeps titles and verse inside the
   next sentence) this produced only spurious splits. Applied only if < 95% of train ends are punctuated. Dev Sentences
   (2 seeds): ga +2.25 (99.5, Trankit-L 98.2), de +0.57, vi +0.38, fr +0.14, he 0. Old-recipe seed noise up to 2 points.
+- **Lemma decoder input order: characters, then tags (adopted 2026-11-14, owner).** As in the Universal Lemmatizer
+  (Kanerva et al., NLE 2021: `l i v e s UPOS=NOUN XPOS=NNS Number=Plur`), instead of tags first. Dev, UD 2.18:
+  fi_tdt Lemmas +0.22 / BLEX +0.35 (2 seeds each, all runs above both baselines); tr_imst +0.46 / +1.03; eu_bdt,
+  en_ewt, grc_proiel within ±0.1 Lemmas (grc BLEX −0.54 with unchanged lemmas = parser seed noise). Small but never
+  harmful, no cost. Default for new training (`--no-lemma-tags-after` = old order); models trained before load with
+  their own order (config key absent = old). It does **not** fix unseen paradigms (fi deverbal -in nouns: jäsennin →
+  "jäsenti", kirjoitin → "kirjoitti" even context-free with Case=Nom): a gated three-source variant (branch
+  `lemma-gate`, not adopted) showed the tags get 0.5–0.6 of the gate on these words, so it is missing data, not
+  ignored tags; lexicon/transducer augmentation is the remedy (deferred).
