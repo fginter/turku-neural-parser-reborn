@@ -1,0 +1,43 @@
+# Release build stage 1 (owner 2026-11-14): the 28 comparison treebanks + 12 more (10 where Stanza 1.15 has a
+# language-specific transformer, la_ittb and wo_wtb without), then the Stanza cross-check on all 40.
+# Same run names as roihu/release218.txt, so the full build later skips these.
+UD_Czech-PDTC cs_pdtc
+UD_Russian-SynTagRus ru_syntagrus
+UD_Spanish-AnCora es_ancora
+UD_Latin-ITTB la_ittb
+UD_French-GSD fr_gsd
+UD_Estonian-EDT et_edt
+UD_Korean-Kaist ko_kaist
+UD_Polish-PDB pl_pdb
+UD_Hindi-HDTB hi_hdtb
+UD_Italian-ISDT it_isdt
+UD_German-GSD de_gsd
+UD_Arabic-PADT ar_padt
+UD_Slovenian-SSJ sl_ssj
+UD_English-EWT en_ewt
+UD_English-GUM en_gum
+UD_Ancient_Greek-PROIEL grc_proiel
+UD_Dutch-Alpino nl_alpino
+UD_Portuguese-Bosque pt_bosque
+UD_Japanese-GSD ja_gsd
+UD_Finnish-TDT fi_tdt
+UD_Croatian-SET hr_set
+UD_Hebrew-HTB he_htb
+UD_Bulgarian-BTB bg_btb
+UD_Persian-Seraji fa_seraji
+UD_Urdu-UDTB ur_udtb
+UD_Chinese-GSD zh_gsd
+UD_Chinese-GSDSimp zh_gsdsimp
+UD_Indonesian-GSD id_gsd
+UD_Irish-IDT ga_idt
+UD_Armenian-ArmTDP hy_armtdp
+UD_Basque-BDT eu_bdt
+UD_Swedish-Talbanken sv_talbanken
+UD_Greek-GDT el_gdt
+UD_Turkish-IMST tr_imst
+UD_Wolof-WTB wo_wtb
+UD_Maltese-MUDT mt_mudt
+UD_Vietnamese-VTB vi_vtb
+UD_Hungarian-Szeged hu_szeged
+UD_Uyghur-UDT ug_udt
+UD_Tamil-TTB ta_ttb
