@@ -7,6 +7,9 @@
 - Target: ≥ Trankit on almost everything. Parsing accuracy is near ceiling, so no LAS race and no ablation program.
 
 ## Architecture
+> Original plan, kept for the record. The system as built differs: XLM-R-large (chosen over mmBERT-base in the
+> encoder comparison), whole-bundle FEATS, chars-then-tags lemma input. The current description is `docs/ARCHITECTURE.md`.
+
 - **Encoder:** mmBERT-base (ModernBERT architecture; 1833 languages, 8k context, MIT). Fallback if the gate
   fails: XLM-R-large (Trankit-large's encoder). Nobody has published an mmBERT vs XLM-R comparison on UD,
   so that's one decision gate, not a study. Per-language LoRA plus per-language heads on one shared base;
