@@ -64,6 +64,9 @@ def treebank_models(tb):
         rank = lambda n: 2 if n.endswith("_nocharlm") else 1 if n.endswith("_charlm") else 0
         if names:
             out[p] = sorted(names, key=lambda n: (rank(n), n))[0]
+    # depparse needs lemmas; a treebank without its own lemmatizer (en_eslspok) gets the language default one
+    if "depparse" in out and "lemma" not in out and res.get("default_processors", {}).get("lemma"):
+        out["lemma"] = res["default_processors"]["lemma"]
     return out
 
 
