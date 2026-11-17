@@ -21,7 +21,7 @@ module load python-pytorch
 source $BASE/venv-stanza/bin/activate
 export HF_HOME=$BASE/hf_cache STANZA_RESOURCES_DIR=$BASE/stanza_resources TOKENIZERS_PARALLELISM=false
 echo "=== job=$SLURM_JOB_ID node=$(hostname) start=$(date '+%F %T') $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader)"
-lang_of() { case $1 in zh_gsd) echo zh-hant;; zh_gsdsimp) echo zh-hans;; *) echo ${1%%_*};; esac; }  # UD 2.18 zh_gsd = Traditional
+lang_of() { case $1 in zh_gsd) echo zh-hant;; zh_gsdsimp) echo zh-hans;; no_bokmaal) echo nb;; no_nynorsk) echo nn;; *) echo ${1%%_*};; esac; }  # UD 2.18 zh_gsd = Traditional
 
 run() {  # run <config: default|default_accurate|tb> <outdir-suffix> <code> <tb> [extra args]
   local PKG=$1 SUF=$2 CODE=$3 TB=$4; shift 4
