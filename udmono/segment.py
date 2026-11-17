@@ -199,7 +199,7 @@ def build_model(cfg, load_pretrained=True, encoder=None):
                 enc = encoder
             else:
                 enc = AutoModel.from_pretrained(cfg["encoder"]) if load_pretrained else AutoModel.from_config(ecfg)
-            if cfg["lora_r"] > 0 and encoder is None:
+            if encoder is None:
                 from peft import LoraConfig, get_peft_model
                 enc = get_peft_model(enc, LoraConfig(r=cfg["lora_r"], lora_alpha=2 * cfg["lora_r"],
                                                      lora_dropout=0.05, target_modules="all-linear"))

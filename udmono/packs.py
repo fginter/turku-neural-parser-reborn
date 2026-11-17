@@ -218,8 +218,6 @@ def export(parser_dir, seg_dir, ud_dir, ud_version, out_root):
             continue
         wfile, cfile = FILES[stage]
         sd = torch.load(os.path.join(src, wname), map_location="cpu")
-        if stage == "parse":  # same key migration as train.load_model (pre-ModuleDict layer mix)
-            sd = {("mix.all." + k[4:] if k in ("mix.w", "mix.gamma") else k): v for k, v in sd.items()}
         save_file({k: v.contiguous() for k, v in sd.items()}, os.path.join(out, wfile), metadata={"format": "pt"})
         _save_json(_load_json(os.path.join(src, "config.json" if stage == "parse" else "seg_config.json")),
                    os.path.join(out, cfile))

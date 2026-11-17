@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=128G
 #SBATCH --time=01:30:00
-#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/api
+#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%j.out
 # Package stress test over the release packs ($BASE/packs/r218, written by roihu/export_packs.sbatch; run
 # after it): switching, batch size, input formats, torture through the API, API/CLI errors. Must print PACKAGE PASS.

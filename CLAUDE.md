@@ -29,7 +29,8 @@ Read DESIGN.md before changing architecture; the decisions there are settled unl
 ## Layout
 - `udmono/conllu.py` reader/writer · `data.py` vocabs, subword alignment, featurization · `decoder.py` char
   seq2seq with copy (lemmas + MWT expansion) · `model.py` the model · `mst.py` Chu–Liu–Edmonds ·
-  `train.py` / `predict.py` CLIs · `roihu/` Slurm scripts · `tests/`.
+  `train.py` / `seg_train.py` training CLIs · `pipeline.py` / `cli.py` / `api.py` inference · `packs.py` model
+  packs · `roihu/` Slurm scripts · `tests/`.
 
 ## Running on Roihu (CSC)
 - `BASE=/scratch/project_2000539/filip/tnpp-reborn`; code in `$BASE/turku-neural-parser-reborn`;
@@ -39,12 +40,13 @@ Read DESIGN.md before changing architecture; the decisions there are settled unl
 - Slurm is not available from the container shell. From Claude, use only the slurm MCP tools: `launch_job`
   (sbatch with only a script path: no extra args, no env overrides, no cwd control), `my_jobs`, `job_history`,
   `batch_script`, `cancel_job`, `sinfo`. Anything else (`scontrol`, `srun`, interactive jobs): ask the user.
-- GPU jobs: `--partition=gpumedium --gres=gpu:gh200:1` (GH200 = aarch64). CPU: `--partition=medium`.
-  CPU and GPU jobs are submitted from different login nodes, with no dependencies between them.
+- Jobs: `--partition=gpumedium --gres=gpu:gh200:1` (GH200 = aarch64), also for CPU-only work: never submit to the
+  CPU partitions (small, medium, large, longrun, test).
 - Compute nodes have internet access (HF downloads at runtime are fine); `HF_HOME=$BASE/hf_cache`.
 - Queue limit is about 200 jobs, so don't throttle arrays needlessly.
-- Train: `sbatch roihu/train.sbatch [extra train args]` from a shell, or `launch_job` from Claude (no extra
-  args possible). `train.sbatch` sets `--chdir` to the code dir; logs in `logs/`, runs in `$BASE/runs/<encoder>/<tb>/`.
+- Train: `roihu/release218.sbatch` (segmenter, parser, raw-text eval per treebank); `--chdir` is the code dir,
+  logs in `logs/`, runs in `$BASE/runs/xlm-roberta-large/<code>_r218_{seg,parser,raw}/`.
+- Before merging a change to `udmono/` into main: `roihu/gate.sbatch` must print GATE PASS.
 - Never run training or heavy evaluation on a login node; use Slurm. Quick CPU tests are fine.
 
 ## Owner preferences

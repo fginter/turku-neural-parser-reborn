@@ -1,6 +1,0 @@
-# lemma tags-after check on more languages (owner, 2026-11-14); baseline = <code>_ud218_parser (seed 1)
-UD_Estonian-EDT et_edt
-UD_Basque-BDT eu_bdt
-UD_Turkish-IMST tr_imst
-UD_Ancient_Greek-PROIEL grc_proiel
-UD_English-EWT en_ewt

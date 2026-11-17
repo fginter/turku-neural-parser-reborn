@@ -7,17 +7,19 @@
 #SBATCH --mem=64G
 #SBATCH --time=24:00:00
 #SBATCH --array=1-188
-#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/release
+#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%A_%a.out
 # UD 2.18 RELEASE BUILD: per treebank, in one task: segmenter -> parser (final recipe, seed 1) -> raw-text eval on
 # dev and test. One task per treebank (not three dependent arrays: queue limit ~200, and aftercorr dropped tasks).
-# Code: pinned worktree wt/release. Data: $BASE/data/ud-2.18/prep (tools/carve_dev.py: dev carved where missing).
+# Code: the checkout it runs in (the release models: tag release-r218). Data: $BASE/data/ud-2.18/prep (tools/carve_dev.py: dev carved where missing).
 # Resumable: a finished stage (model file present) is skipped. Check with tools/check_build.sh afterwards.
+# The per-user submit limit (AssocMaxSubmitJobLimit) may refuse 188 tasks: submit slices, sbatch --array=1-64 ...
+# (the release was built in three stages of 40, 20 and 128 treebanks).
 set -euo pipefail
 BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}
 R=$BASE/data/ud-2.18/prep
 RUNS=$BASE/runs/xlm-roberta-large
-read -r TB CODE < <(grep -v '^#' $BASE/turku-neural-parser-reborn/roihu/release218.txt | sed -n "${SLURM_ARRAY_TASK_ID}p")
+read -r TB CODE < <(grep -v '^#' roihu/release218.txt | sed -n "${SLURM_ARRAY_TASK_ID}p")
 module load python-pytorch
 source $BASE/venv/bin/activate
 export HF_HOME=$BASE/hf_cache TOKENIZERS_PARALLELISM=false

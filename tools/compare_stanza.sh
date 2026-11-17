@@ -1,14 +1,14 @@
 #!/bin/bash
 # udmono (UD 2.18 build) vs Stanza 1.15 on UD 2.18 test raw text: paired significance per treebank, per Stanza
 # configuration, then markdown/html/latex tables and the speed summary. Light CPU: fine on the login node.
-#   bash tools/compare_stanza.sh <stanza-job-log> [ours-suffix=ud218_raw] [treebank-list=roihu/ud218_28.txt]
+#   bash tools/compare_stanza.sh <stanza-job-log> [ours-suffix=r218_raw] [treebank-list=roihu/release218.txt]
 # Outputs in $BASE/runs/signif/$OUT_TAG_<config>/ (OUT_TAG env, default ud218): <code>.json, table.md, table.html,
 # table.tex, marks.tsv († = Stanza used no transformer for that treebank/config); $OUT_TAG.stanza_summary.tsv and
 # $OUT_TAG.speed.md in $BASE/runs/signif/ (plain stanza_summary.tsv / speed.md for the default tag). SPEED_LOGS: glob of
-# our raw-run logs for the GPU speed column (default logs/udmono_u218raw_*.out). JOBS: pairs run in parallel (default 1).
+# our raw-run logs for the GPU speed column (default logs/udmono_r218_*.out, the build logs). JOBS: pairs run in parallel (default 1).
 set -uo pipefail
 R=/scratch/project_2000539/filip/tnpp-reborn
-LOG=$1; SUF=${2:-ud218_raw}; LIST=${3:-roihu/ud218_28.txt}
+LOG=$1; SUF=${2:-r218_raw}; LIST=${3:-roihu/release218.txt}
 G=$R/data/ud-2.18/ud-treebanks-v2.18
 S=$R/runs/signif
 J=${JOBS:-1}
@@ -40,4 +40,4 @@ for CFG in tb default_accurate default; do
   python3 tools/signif.py table $OUT/*.json --format latex > $OUT/table.tex
   echo "== $CFG: $OUT/table.md"
 done
-python3 tools/speed_table.py $S/${P}stanza_summary.tsv $SUF $LIST "${SPEED_LOGS:-logs/udmono_u218raw_*.out}" > $S/${P}speed.md && echo "== speed: $S/${P}speed.md"
+python3 tools/speed_table.py $S/${P}stanza_summary.tsv $SUF $LIST "${SPEED_LOGS:-logs/udmono_r218_*.out}" > $S/${P}speed.md && echo "== speed: $S/${P}speed.md"

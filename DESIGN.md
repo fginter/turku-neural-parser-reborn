@@ -42,10 +42,10 @@
   (drop final punctuation, random case, junk/emoji spans, no paragraph breaks).
 
 ## Training recipe (frozen)
-- AdamW; LoRA lr 5e-4 (full FT 3e-5); heads 1e-3; 5% warmup + linear decay; grad clip 1.0; bf16 on GPU.
+- AdamW; LoRA (r = 32) lr 5e-4; heads 1e-3; 5% warmup + linear decay; grad clip 1.0; bf16 on GPU.
 - Steps = 25·√(train words), clipped to [2000, 20000]. Equal loss weights, each loss normalized per word.
 - EMA of the trainable weights (LoRA + heads), decay 0.999; evals score and save the EMA weights.
-- FEATS: one softmax over whole FEATS strings seen in training ("bundle"; --feats-mode factored = per feature).
+- FEATS: one softmax over whole FEATS strings seen in training ("bundle").
 - Segmenter: punctuation-drop augmentation only if < 95% of train sentence ends are punctuated.
 - Regularization: 15% of input subwords replaced by <mask> in training; arc/label MLP dropout 0.33; label smoothing
   0.1 on arc (over valid heads only) and label losses.
@@ -148,8 +148,8 @@
   (Kanerva et al., NLE 2021: `l i v e s UPOS=NOUN XPOS=NNS Number=Plur`), instead of tags first. Dev, UD 2.18:
   fi_tdt Lemmas +0.22 / BLEX +0.35 (2 seeds each, all runs above both baselines); tr_imst +0.46 / +1.03; eu_bdt,
   en_ewt, grc_proiel within ±0.1 Lemmas (grc BLEX −0.54 with unchanged lemmas = parser seed noise). Small but never
-  harmful, no cost. Default for new training (`--no-lemma-tags-after` = old order); models trained before load with
-  their own order (config key absent = old). It does **not** fix unseen paradigms (fi deverbal -in nouns: jäsennin →
+  harmful, no cost. The only order since the 2026-11-17 cleanup (models with the old order no longer load). It
+  does **not** fix unseen paradigms (fi deverbal -in nouns: jäsennin →
   "jäsenti", kirjoitin → "kirjoitti" even context-free with Case=Nom): a gated three-source variant (branch
   `lemma-gate`, not adopted) showed the tags get 0.5–0.6 of the gate on these words, so it is missing data, not
   ignored tags; lexicon/transducer augmentation is the remedy (deferred).

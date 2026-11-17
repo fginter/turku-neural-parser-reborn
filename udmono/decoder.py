@@ -1,11 +1,9 @@
 """Character seq2seq decoder with pointer-generator copy (as-is and lowercased copy).
 
-Used for lemmatization and multiword-token expansion. Every conditioning source is
-optional, so the same module trains on treebank words (context vector + tags) and on
-context-free lexicon entries (tags only):
+Used for lemmatization and multiword-token expansion. The tags and the context vector are
+optional (MWT expansion has no tags; training drops them at random):
 
-  source sequence : [task] [UPOS=..] [Feat=Val]... chars      (tags optional)
-                    or, with tags_after: [task] chars [UPOS=..] [Feat=Val]...  (Universal Lemmatizer order)
+  source sequence : [task] chars [UPOS=..] [Feat=Val]...  (Universal Lemmatizer order)
   decoder init    : f(context vector or learned null, source summary)
   output dist     : g_gen * P_vocab + g_copy * Copy(src) + g_low * Copy(lower(src))
 """
@@ -25,9 +23,8 @@ class Example:
 
 
 class CharDecoder(nn.Module):
-    def __init__(self, vocabs, cond_dim, emb=128, hid=256, dec=512, dropout=0.2, tags_after=False):
+    def __init__(self, vocabs, cond_dim, emb=128, hid=256, dec=512, dropout=0.2):
         super().__init__()
-        self.tags_after = tags_after
         self.V = len(vocabs.chars)
         self.vocabs = vocabs
         self.src_emb = nn.Embedding(self.V + len(vocabs.tags), emb, padding_idx=PAD)
@@ -62,7 +59,7 @@ class CharDecoder(nn.Module):
                 return oov[ch]
 
             tags = [V + t for t in e.tags]
-            prefix, suffix = ([V + e.task], tags) if self.tags_after else ([V + e.task] + tags, [])
+            prefix, suffix = [V + e.task], tags
             chars = list(e.src)
             src = prefix + [self._char_id(c) for c in chars] + suffix
             ok = [0] * len(prefix) + [1] * len(chars) + [0] * len(suffix)

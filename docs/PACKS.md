@@ -68,7 +68,7 @@ From training run directories (`<code>_<tag>_parser/` with `model.pt`, `config.j
 python -m udmono.packs export --parser RUN_parser --seg RUN_seg --ud-dir UD_Finnish-TDT --ud-version 2.18 --out ROOT
 python -m udmono.packs catalog ROOT
 # a whole build:
-bash tools/export_packs.sh roihu/release40.txt r218 $BASE/packs/r218 $BASE/data/ud-2.18/prep
+bash tools/export_packs.sh roihu/release218.txt r218 $BASE/packs/r218 $BASE/data/ud-2.18/prep
 ```
 
 Use the `--ud-dir` the model was trained on. It supplies the code, language, license and train size; with

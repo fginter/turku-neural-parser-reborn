@@ -66,7 +66,7 @@ Web demo (local, http://localhost:7860; also the HF Space): `pip install -e '.[d
 
 `bash roihu/setup.sh` once (venv over `module load python-pytorch`). Training is by Slurm arrays over a treebank
 list: segmenter (`udmono.seg_train`), parser (`udmono.train`), then raw-text evaluation (`udmono.pipeline`);
-see `roihu/ud218_{seg,parse,raw}.sbatch`. Runs go to `$BASE/runs/xlm-roberta-large/<code>_<tag>_{seg,parser,raw}`.
+see `roihu/release218.sbatch`. Runs go to `$BASE/runs/xlm-roberta-large/<code>_<tag>_{seg,parser,raw}`.
 Export runs as packs: `bash tools/export_packs.sh` (UD 2.18 build → `$BASE/packs/ud218`) or
 `python -m udmono.packs export --parser RUN --seg RUN --ud-dir UD_X-Y --ud-version 2.18 --out ROOT`.
 Tests: `python tests/test_mst.py`, `tests/run_tests.sh <UD_French-GSD dir>` (overfit), `roihu/test_packs.sbatch`.

@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --time=00:15:00
-#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/api
+#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%j.out
 # Packs + shared encoder: byte-identical to the run-directory pipeline on fi/en/fr UD 2.18 test, switching
 # treebanks; CLI parse/list. Must print PACKS PASS.

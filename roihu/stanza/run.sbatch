@@ -1,17 +1,18 @@
 #!/bin/bash
-#SBATCH --job-name=stanza_rest
+#SBATCH --job-name=stanza
 #SBATCH --account=project_2002820
 #SBATCH --partition=gpumedium
 #SBATCH --gres=gpu:gh200:1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=64G
-#SBATCH --time=08:00:00
+#SBATCH --mem=240G
+#SBATCH --time=12:00:00
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%j.out
-# Stanza 1.15 (raw text -> CoNLL-U) on UD 2.18 test for the 128 treebanks of release stage 3
-# (roihu/stanza/stanza_rest.txt; same as roihu/release_rest.txt). One job, not an array: model downloads go to one
-# shared STANZA_RESOURCES_DIR (stanza_s20: 20 treebanks x 3 configs in 30 min -> ~3.5 h here). Treebanks/languages Stanza has no model for print FAILED. Configurations default, default_accurate
-# (fallback to default) and tb (treebank-matched, transformer > charlm > nocharlm). GPU only, no CPU speed runs.
+# Stanza 1.15 (raw text -> CoNLL-U) on UD 2.18 test for all release treebanks (roihu/release218.txt). One job, not
+# an array: model downloads go to one shared STANZA_RESOURCES_DIR (~1 h per 20 treebanks x 3 configs). Configurations
+# default, default_accurate (fallback to default) and tb (treebank-matched, transformer > charlm > nocharlm). Treebanks
+# whose language Stanza lacks print FAILED. 240G: the Latin default pipeline (ITTB) exhausts 64G on la_proiel and
+# la_circse (and still fails at 240G). Resumable: finished outputs are skipped. GPU only.
 # Missing models are downloaded on the node (REUSE_RESOURCES; HF_HOME and STANZA_RESOURCES_DIR on scratch).
 # Outputs: runs/stanza-1.15/<config>/<code>/test.conllu; log lines STANZA-MODEL / STANZA-TIME / STANZA-RAW.
 set -uo pipefail
@@ -38,7 +39,7 @@ run() {  # run <config: default|default_accurate|tb> <outdir-suffix> <code> <tb>
 }
 
 for PKG in default default_accurate tb; do
-  grep -v '^#' roihu/stanza/stanza_rest.txt | while read -r TB CODE; do
+  grep -v '^#' roihu/release218.txt | while read -r TB CODE; do
     [ -z "$TB" ] && continue
     run $PKG "" $CODE $TB
   done

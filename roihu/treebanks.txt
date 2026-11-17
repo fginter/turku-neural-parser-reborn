@@ -1,3 +1,0 @@
-UD_Finnish-TDT fi_tdt
-UD_English-EWT en_ewt
-UD_French-GSD fr_gsd

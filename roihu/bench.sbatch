@@ -7,7 +7,7 @@
 #SBATCH --mem=128G
 #SBATCH --time=01:30:00
 #SBATCH --dependency=afterok:3109687
-#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/wt/api
+#SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%j.out
 # User-facing benchmark over the release packs ($BASE/packs/r218): load time, tokens/s, memory. GPU first, then the
 # same on CPU (GPU hidden, 8 Grace threads; 20k chars per treebank to keep it short). Same node, same packs.

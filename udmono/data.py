@@ -63,7 +63,7 @@ class Vocabs:
     def feat_names(self):
         return sorted(self.feats)
 
-    def build(self, sents, lexicon=()):
+    def build(self, sents):
         for s in sents:
             for t in s.tokens:
                 for ch in t.form:
@@ -79,9 +79,6 @@ class Vocabs:
                         self.tags.add(f"{k}={v}")
                     for ch in w.form + w.lemma:
                         self.chars.add(ch)
-        for form, lemma, upos, feats in lexicon:
-            for ch in form + lemma:
-                self.chars.add(ch)
         return self
 
     def to_json(self):
@@ -94,8 +91,7 @@ class Vocabs:
         v = cls()
         v.upos, v.xpos, v.deprel = Vocab(d["upos"]), Vocab(d["xpos"]), Vocab(d["deprel"])
         v.feats = {k: Vocab(x) for k, x in d["feats"].items()}
-        if "bundles" in d:
-            v.bundles = Vocab(d["bundles"])
+        v.bundles = Vocab(d["bundles"])
         v.chars, v.tags = Vocab(d["chars"]), Vocab(d["tags"])
         return v
 
@@ -107,17 +103,6 @@ class Vocabs:
         if feats is not None:
             ids.extend(self.tags.get(f"{k}={v}") for k, v in sorted(feats.items()))
         return ids
-
-
-def read_lexicon(path):
-    """TSV: form, lemma, upos, feats (upos/feats may be '_')."""
-    out = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            p = line.rstrip("\n").split("\t")
-            if len(p) >= 2 and p[0] and p[1]:
-                out.append((p[0], p[1], p[2] if len(p) > 2 else "_", p[3] if len(p) > 3 else "_"))
-    return out
 
 
 # ---- subword alignment -----------------------------------------------------------

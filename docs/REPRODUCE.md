@@ -51,31 +51,31 @@ sbatch roihu/release218.sbatch        # array over roihu/release218.txt
 bash tools/check_build.sh roihu/release218.txt r218    # MISSING lines + the --array= to resubmit
 ```
 
-- Code comes from a pinned worktree (`wt/release`) so that development cannot change a running build. Data comes
-  from `prep/`.
+- The code is the checkout the job runs in; the release models were trained at tag `release-r218`. Run a build
+  from a checkout that development does not touch. Data comes from `prep/`.
 - Runs go to `$BASE/runs/xlm-roberta-large/<code>_r218_{seg,parser,raw}/`.
 - Tasks are resumable: a finished stage is skipped.
 - Earlier builds used three dependent arrays (`aftercorr`); Slurm silently dropped dependent tasks, so the
   release uses one combined task per treebank.
 - **Cost:** a treebank takes 0.4–2.8 GPU hours (largest: cs_pdtc, ru_syntagrus). The 40 largest-plus-comparison
   treebanks took about 46 GPU hours.
-- **Staged release:**
-  - Stage 1: `release40.txt`, the comparison set.
-  - Stage 2: `release20.txt`, stress cases (carved dev, tiny train, no-space scripts, historical, spoken).
-  - Then the rest. The run names are the same, so a later full build skips finished treebanks.
+- **Submit limit:** the per-user limit refused a 188-task array; submit slices (`sbatch --array=1-64 ...`).
+- The release was built in three stages: 40 treebanks (the comparison set), 20 stress cases (carved dev, tiny
+  train, no-space scripts, historical, spoken), then the remaining 128. Run names are the same, so any later
+  submission skips finished treebanks.
 
 ### Before changing the recipe
 
 - `python tests/test_mst.py` must pass.
 - `tests/run_tests.sh <UD_French-GSD dir>` (overfit to near 100%) must pass.
-- `roihu/merge_gate_release.sbatch` must print `GATE PASS`. It covers MST, overfit, the fi_tdt regression with
-  old models, and the torture and format tests.
+- `roihu/gate.sbatch` must print `GATE PASS`. It covers the unit tests, overfit, byte-identical output against
+  the release build on 11 treebanks, packs, torture, input formats, the package test and loading all packs.
 
 ## 4. Packs
 
 ```bash
 bash tools/export_packs.sh roihu/release218.txt r218 $BASE/packs/r218 $BASE/data/ud-2.18/prep
-sbatch roihu/export_packs.sbatch     # stage 1: export the 40 + tests/test_packs.py (must print PACKS PASS)
+sbatch roihu/export_packs.sbatch     # the same as a job, + tests/test_packs.py (PACKS PASS) and loading all packs
 ```
 
 See `docs/PACKS.md`.
@@ -83,10 +83,10 @@ See `docs/PACKS.md`.
 ## 5. Evaluation against Stanza
 
 ```bash
-sbatch roihu/stanza/run_ud218.sbatch          # Stanza 1.15, 3 configurations, on the treebank list
-cat logs/stanza_*.out > logs/stanza_combined.out
-OUT_TAG=r40 SPEED_LOGS='logs/udmono_r40_*.out' bash tools/compare_stanza.sh logs/stanza_combined.out r218_raw roihu/release40.txt
+bash roihu/setup_ud218_stanza.sh             # once: Stanza venv and resources index (login node)
+sbatch roihu/stanza/run.sbatch                # Stanza 1.15, 3 configurations, all release treebanks (one job)
+sbatch roihu/compare_stanza.sbatch            # STANZA_LOG=<its log>: paired bootstrap, tables, speed
 ```
 
-This writes `$BASE/runs/signif/r40_{tb,default_accurate,default}/table.{md,html,tex}` and `r40.speed.md`. The
+This writes `$BASE/runs/signif/r188_{tb,default_accurate,default}/table.{md,html,tex}` and `r188.speed.md`. The
 method is in `docs/EVALUATION.md`.
