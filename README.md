@@ -7,13 +7,16 @@ treebank adds a small LoRA adapter pack (~170 MB). Successor to the Turku Neural
 Results (raw text, official CoNLL 2018 scorer, paired bootstrap per treebank + Wilcoxon over treebanks):
 - **vs Trankit-large, UD 2.5, 28 treebanks:** no significant loss on any tagging or parsing metric; LAS +0.88,
   Lemmas +1.32, BLEX +1.92 on average.
-- **vs Stanza 1.15 treebank-matched models (transformer where Stanza has one), UD 2.18, 60 treebanks:**
-  - LAS: 52 significant wins (mean +2.47; +2.04 on the 36 treebanks where Stanza uses a transformer).
-  - 2 significant losses:
-    - Coptic, a script XLM-R does not cover;
-    - kk_ktb, where Stanza's model is not trained on the 31-sentence train set.
-  - Lemmas better on 58/60.
-  - Faster on GPU on 58/60 (median 1.8×).
+- **vs Stanza 1.15 treebank-matched models (transformer where Stanza has one), UD 2.18, all 188 treebanks**
+  (Stanza covers 182):
+  - LAS: 145 significant wins, 9 significant losses, mean +2.12 (+1.92 on the 89 treebanks where Stanza uses a
+    transformer).
+  - 7 of the 9 losses are known limitations:
+    - Coptic (2 treebanks), a script XLM-R does not cover;
+    - 5 treebanks with 18–31 training sentences, where Stanza's models cannot come from that train set alone
+      (not comparable).
+  - Without those 7: LAS +4.57, 2 significant losses (both under 1.1 LAS); Lemmas +1.72, better on 163/175.
+  - Faster on GPU on 156/182 (median 1.7×).
   - See `docs/EVALUATION.md`.
 
 Documentation:
