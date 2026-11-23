@@ -93,7 +93,8 @@
 (append here: tokenizer quirks, throughput, failure modes)
 - 2026-11-12, mmBERT-base LoRA on fi_tdt: one run died at step 2087 because a finite loss came with an inf/nan
   gradient. clip_grad_norm_ then scaled every grad by nan, and AdamW wrote NaN into all weights. train.py now
-  skips steps whose grad norm is non-finite and writes `nan_dump.pt` (batch, RNG state, weights) for a replay.
+  skips steps whose grad norm is non-finite and logs the affected parameters (a `nan_dump.pt` replay dump existed
+  until 2026-11-23; it never fired with XLM-R-large in the 188-treebank build and was removed).
   An identical rerun did not hit it, so it is intermittent. Pre-clip grad norm is 40–300 early in training and
   ~1–8 late. Throughput on GH200: ~0.26 s/step at batch 32; a fi_tdt run is ~45 min including evals.
 - fi_tdt has only 199 MWTs in train (mostly ettei-type), so a batch has 0–2. `mwt_exp` was averaged per MWT
