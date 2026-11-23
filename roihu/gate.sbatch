@@ -9,7 +9,7 @@
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%j.out
 # Regression gate: run before merging any change to udmono/ into main. Prints GATE PASS only if all checks pass.
-#  1) unit tests: tests/test_mst.py, tests/test_conllu.py, tests/test_segment.py (gold round trip)
+#  1) unit tests: tests/test_mst.py, tests/test_conllu.py, tests/test_sources.py, tests/test_segment.py (gold round trip)
 #  2) overfit: XLM-R-large on 50 fr_gsd train sentences (LAS >= 98, Words >= 99.5); tiny-encoder tests/run_tests.sh
 #  3) release regression: raw test text of 11 treebanks through the run-directory pipeline, byte-identical to the
 #     release build's own output (runs/<code>_r218_raw/test.raw.conllu); a change meant to alter inference fails here
@@ -32,6 +32,7 @@ fail() { echo "FAIL: $*"; ok=0; }
 echo "--- 1. unit tests"
 python tests/test_mst.py || fail test_mst
 python tests/test_conllu.py || fail test_conllu
+python tests/test_sources.py || fail test_sources
 python tests/test_segment.py $UD/UD_Finnish-TDT $UD/UD_Arabic-PADT $UD/UD_Chinese-GSD || fail test_segment
 
 echo "--- 2. overfit"

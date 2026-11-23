@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]  # SPDX license string (PEP 639)
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,6 +9,14 @@ description = "Raw text to CoNLL-U for Universal Dependencies treebanks: one enc
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
+authors = [{name = "TurkuNLP, University of Turku"}]
+keywords = ["universal dependencies", "parsing", "lemmatization", "tokenization", "conllu", "nlp"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Intended Audience :: Science/Research",
+  "Topic :: Text Processing :: Linguistic",
+]
 dependencies = [
   "torch>=2.1",
   "transformers>=5",
@@ -20,7 +28,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-demo = ["gradio>=5"]
+demo = ["gradio>=5"]           # udmono demo (web UI)
+
+[project.urls]
+Repository = "https://github.com/fginter/turku-neural-parser-reborn"   # placeholder until the public name/repo
 
 [project.scripts]
 udmono = "udmono.cli:main"
