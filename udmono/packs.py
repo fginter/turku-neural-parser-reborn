@@ -5,23 +5,27 @@ A pack (<root>/<code>/) holds only what is specific to the treebank:
   parser.safetensors              parser LoRA weights + heads   (keys as in a training run's model.pt)
   parser_config.json, vocabs.json
   seg.safetensors, seg_config.json  segmenter LoRA weights + head
-<root>/catalog.json lists the treebanks (by UD treebank code, e.g. fi_tdt). A root is a local directory or a
-Hugging Face Hub model repo; from the Hub, catalog.json and each requested pack are downloaded on first use.
+<root>/catalog.json lists the treebanks (by UD treebank code, e.g. fi_tdt). A root is a local directory, a Hugging
+Face Hub model repo or a URL (see "sources" below); remote packs are downloaded on first use and cached.
 
 Store loads the base encoder once and adds each (treebank, stage) as a named peft adapter; switching treebanks or
 stages is peft's set_adapter (no weights are copied, the base is never reloaded).
 Export: python -m udmono.packs export --parser RUN --seg RUN --ud-dir UD_X-Y --ud-version 2.18 --out ROOT
-        python -m udmono.packs catalog ROOT
+        python -m udmono.packs catalog ROOT [--checksums]      (--checksums: for serving ROOT by URL)
+        python -m udmono.packs add-encoder ROOT               (copy of the base encoder: ROOT works without the Hub)
 """
 import argparse
 import glob
+import hashlib
 import json
+import logging
 import os
 import re
 
 PACK_FORMAT = 1
 DEFAULT_MODELS = os.environ.get("UDMONO_MODELS", "TurkuNLP/udmono-models")  # placeholder until the name is decided
 STAGES = ("parse", "seg")
+log = logging.getLogger("udmono")
 FILES = {"parse": ("parser.safetensors", "parser_config.json"), "seg": ("seg.safetensors", "seg_config.json")}
 
 
@@ -36,36 +40,156 @@ def _save_json(obj, path):
         f.write("\n")
 
 
-# ---- sources: local directory or Hub repo ------------------------------------------------------------------------
-def fetch(source, pattern):
-    """Local path of `pattern` (a file or a pack directory) under source, downloading it from the Hub if needed."""
+# ---- sources: local directory, Hub repo or URL --------------------------------------------------------------------
+# Three kinds of model root, so that the models stay reachable if one channel goes away:
+#   local directory   /path/to/packs           read in place; catalog.json optional (built from the packs present)
+#   Hub model repo    org/name                  huggingface_hub download + cache (the default channel)
+#   plain URL         https://host/path/ud218   a static copy of a root (Allas bucket, Rahti, any web server);
+#                                               needs catalog.json, files are cached under $UDMONO_CACHE
+# A source spec may list several roots separated by commas: the first one whose catalog can be read is used, so
+# "org/name,https://mirror/..." falls back to the mirror when the Hub is unreachable.
+CACHE = os.environ.get("UDMONO_CACHE") or os.path.join(
+    os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "udmono")
+PACK_FILES = ("meta.json", "parser.safetensors", "parser_config.json", "vocabs.json", "seg.safetensors",
+              "seg_config.json")
+ENCODER_DIR = "encoder"  # optional copy of the base encoder inside a root (python -m udmono.packs add-encoder)
+
+
+def is_url(source):
+    return source.startswith(("http://", "https://"))
+
+
+def _url_cache(url):
+    """Cache directory of a URL root: readable name + hash (two roots never share files)."""
+    tail = re.sub(r"[^A-Za-z0-9._-]+", "_", url.split("://", 1)[1])[-60:]
+    return os.path.join(CACHE, "url", f"{tail}-{hashlib.sha256(url.encode()).hexdigest()[:12]}")
+
+
+def _download(url, dest, sha256=None):
+    """url -> dest (kept if present). Written to a temporary name and renamed, so an interrupted download never
+    leaves a truncated file that later looks complete."""
+    if os.path.exists(dest):
+        return dest
+    import shutil
+    import urllib.request
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    tmp = f"{dest}.part{os.getpid()}"
+    h = hashlib.sha256()
+    try:
+        with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                h.update(b)
+                f.write(b)
+        if sha256 and h.hexdigest() != sha256:
+            raise OSError(f"{url}: checksum mismatch (got {h.hexdigest()}, catalog says {sha256})")
+        os.replace(tmp, dest)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return dest
+
+
+def _fetch_url(root, rel, catalog=None):
+    """A file (catalog.json) or a directory (pack <code>, encoder) of URL root `root`, mirrored into the cache. The
+    file list (and checksums) of a directory comes from the catalog when it has one ('files'), else PACK_FILES
+    (missing optional files, e.g. a pack without a segmenter, are skipped)."""
+    import urllib.error
+    base, cache = root.rstrip("/"), _url_cache(root)
+    if rel == "catalog.json":  # small and may change between revisions of a root: refreshed, cached copy as fallback
+        dest = os.path.join(cache, rel)
+        try:
+            os.replace(_download(f"{base}/{rel}", f"{dest}.new{os.getpid()}"), dest)
+        except OSError as e:
+            if not os.path.exists(dest):
+                raise
+            log.warning("%s/%s not reachable (%s); using the cached copy", base, rel, e)
+        return dest
+    files = ((catalog or {}).get("files") or {}).get(rel)
+    if files is None:
+        files = {f: None for f in PACK_FILES}
+    for name, info in files.items():
+        try:
+            _download(f"{base}/{rel}/{name}", os.path.join(cache, rel, name), (info or {}).get("sha256"))
+        except urllib.error.HTTPError as e:
+            if e.code != 404 or name == "meta.json" or info is not None:
+                raise
+    return os.path.join(cache, rel)
+
+
+def fetch(source, pattern, catalog=None):
+    """Local path of `pattern` (a file or a pack directory) under source, downloading it if needed."""
     if os.path.isdir(source):
         return os.path.join(source, pattern)
+    if is_url(source):
+        return _fetch_url(source, pattern, catalog)
     from huggingface_hub import snapshot_download
     root = snapshot_download(source, allow_patterns=[pattern, pattern + "/*"])
     return os.path.join(root, pattern)
 
 
-def read_catalog(source):
-    """Hub repo: its catalog.json. Local root: built from the packs present (a partial copy of a root just works)."""
+def _read_one(source):
     if os.path.isdir(source):
         cat = build_catalog(source)
         if not cat["treebanks"]:
             raise FileNotFoundError(f"{source}: no packs (<code>/meta.json)")
         return cat
-    if os.sep in source.strip("/").replace("/", "", 1) or source.startswith((".", "/", "~")):
+    if not is_url(source) and (os.sep in source.strip("/").replace("/", "", 1) or source.startswith((".", "/", "~"))):
         raise FileNotFoundError(f"{source}: no such directory")  # a path, not a Hub repo id
     return _load_json(fetch(source, "catalog.json"))
 
 
-def build_catalog(root):
-    """Catalog from the packs' meta.json."""
-    tbs = {}
+def open_source(spec):
+    """(source, catalog) for the first readable root in spec (comma-separated roots or a list; see above)."""
+    roots = [r.strip() for r in (spec.split(",") if isinstance(spec, str) else spec) if r.strip()]
+    errors = []
+    for r in roots:
+        try:
+            return r, _read_one(r)
+        except Exception as e:  # unreachable Hub, network error, bad path: try the next root
+            errors.append(f"{r}: {e}")
+            if len(roots) > 1:
+                log.warning("model source %s not usable (%s); trying the next one", r, e)
+    raise FileNotFoundError("no usable model source: " + "; ".join(errors) if errors else "no model source given")
+
+
+def read_catalog(source):
+    """Hub repo or URL: its catalog.json. Local root: built from the packs present (a partial copy just works)."""
+    return open_source(source)[1]
+
+
+def build_catalog(root, checksums=False):
+    """Catalog from the packs' meta.json. checksums: also list every file with size and sha256 (used by URL roots
+    to verify downloads; slow, it reads every pack), including a base-encoder copy in ROOT/encoder."""
+    tbs, files = {}, {}
     for m in sorted(glob.glob(os.path.join(root, "*", "meta.json"))):
         meta = _load_json(m)
         tbs[meta["code"]] = {k: meta[k] for k in ("language", "language_name", "treebank", "ud_version", "license",
                                                     "train_sentences")}
-    return {"format": PACK_FORMAT, "treebanks": tbs}
+        if checksums:
+            files[meta["code"]] = _file_list(os.path.dirname(m))
+    cat = {"format": PACK_FORMAT, "treebanks": tbs}
+    if checksums:
+        if os.path.isdir(os.path.join(root, ENCODER_DIR)):
+            files[ENCODER_DIR] = _file_list(os.path.join(root, ENCODER_DIR))
+            cat["encoder"] = _load_json(os.path.join(root, ENCODER_DIR, "udmono_encoder.json"))["name"]
+        cat["files"] = files
+    return cat
+
+
+def _file_list(d):
+    out = {}
+    for name in sorted(os.listdir(d)):
+        p = os.path.join(d, name)
+        if os.path.isfile(p):
+            h = hashlib.sha256()
+            with open(p, "rb") as f:
+                for b in iter(lambda: f.read(1 << 20), b""):
+                    h.update(b)
+            out[name] = {"bytes": os.path.getsize(p), "sha256": h.hexdigest()}
+    return out
 
 
 def resolve(catalog, name):
@@ -82,9 +206,8 @@ class Store:
     """Loaded treebanks over one shared encoder. get(code) -> Treebank (loaded on first use)."""
 
     def __init__(self, source=None, device="cpu"):
-        self.source = source or DEFAULT_MODELS
+        self.source, self.catalog = open_source(source or DEFAULT_MODELS)
         self.device = device
-        self.catalog = read_catalog(self.source)
         self.encoder = self.tokenizer = self.enc_cfg = None
         self.active = None
         self.loaded = {}
@@ -96,7 +219,7 @@ class Store:
     def get(self, name):
         code = self.resolve(name)
         if code not in self.loaded:
-            self.loaded[code] = Treebank(self, code, fetch(self.source, code))
+            self.loaded[code] = Treebank(self, code, fetch(self.source, code, self.catalog))
         return self.loaded[code]
 
     def _base(self, cfg):
@@ -105,11 +228,25 @@ class Store:
         if self.enc_cfg is None:
             from transformers import AutoModel, AutoTokenizer
             self.enc_cfg = key
-            self.base = AutoModel.from_pretrained(cfg["encoder"]).to(self.device).eval()
-            self.tokenizer = AutoTokenizer.from_pretrained(cfg["encoder"])
+            path = self._encoder_path(cfg["encoder"])
+            self.base = AutoModel.from_pretrained(path).to(self.device).eval()
+            self.tokenizer = AutoTokenizer.from_pretrained(path)
         elif key != self.enc_cfg:
             raise ValueError(f"pack needs encoder {key}, but {self.enc_cfg} is loaded; packs with different base "
                              "models need separate Pipelines")
+
+    def _encoder_path(self, name):
+        """The base encoder: the root's own copy (ENCODER_DIR) if it has one for this model, else the HF Hub id. A
+        root with its own copy works without the Hub (offline mirrors, URL roots)."""
+        has_copy = (os.path.isdir(os.path.join(self.source, ENCODER_DIR)) if os.path.isdir(self.source)
+                    else ENCODER_DIR in self.catalog.get("files", {}))
+        if not has_copy:
+            return name
+        path = fetch(self.source, ENCODER_DIR, self.catalog)
+        info = _load_json(os.path.join(path, "udmono_encoder.json"))
+        if info["name"] != name:
+            raise ValueError(f"{self.source}: {ENCODER_DIR}/ holds {info['name']}, packs need {name}")
+        return path
 
     def add_adapter(self, name, cfg, state):
         """Add the LoRA weights in `state` (keys as saved by training, 'encoder.' prefix and adapter 'default')
@@ -238,13 +375,30 @@ def main(argv=None):
     e.add_argument("--out", required=True, help="pack root; the pack goes to OUT/<code>")
     c = sub.add_parser("catalog", help="(re)write ROOT/catalog.json from the packs in ROOT")
     c.add_argument("root")
+    c.add_argument("--checksums", action="store_true", help="list files with sha256 (needed to serve ROOT by URL)")
+    en = sub.add_parser("add-encoder", help="save a copy of the base encoder in ROOT/encoder (Hub-free roots)")
+    en.add_argument("root")
+    en.add_argument("--encoder", default="FacebookAI/xlm-roberta-large")
     a = ap.parse_args(argv)
     if a.cmd == "export":
         print(export(a.parser, a.seg, a.ud_dir, a.ud_version, a.out))
+    elif a.cmd == "add-encoder":
+        print(add_encoder(a.root, a.encoder))
     else:
-        cat = build_catalog(a.root)
+        cat = build_catalog(a.root, a.checksums)
         _save_json(cat, os.path.join(a.root, "catalog.json"))
-        print(f"{len(cat['treebanks'])} treebanks")
+        print(f"{len(cat['treebanks'])} treebanks" + (f", {sum(len(v) for v in cat['files'].values())} files"
+                                                      if a.checksums else ""))
+
+
+def add_encoder(root, name):
+    """Save the base encoder (weights + tokenizer, as loaded by AutoModel/AutoTokenizer) to ROOT/encoder."""
+    from transformers import AutoModel, AutoTokenizer
+    out = os.path.join(root, ENCODER_DIR)
+    AutoModel.from_pretrained(name).save_pretrained(out)
+    AutoTokenizer.from_pretrained(name).save_pretrained(out)
+    _save_json({"name": name}, os.path.join(out, "udmono_encoder.json"))
+    return out
 
 
 if __name__ == "__main__":

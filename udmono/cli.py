@@ -5,8 +5,9 @@
   udmono list                                                treebanks available in the model source
   udmono download fi_tdt en_ewt                              fetch packs ahead of time (e.g. before going offline)
 
--t takes a UD treebank code (see udmono list). Models come from --models (a local pack root or a Hugging Face Hub
-repo; default $UDMONO_MODELS). Input formats:
+-t takes a UD treebank code (see udmono list). Models come from --models: a local pack root, a Hugging Face Hub
+repo or an https:// URL of a copy of a root; several separated by commas are tried in order (default
+$UDMONO_MODELS). Input formats:
   text       raw text; sentence and token boundaries are predicted (default)
   sentences  one sentence per line; tokens are predicted
   tokenized  one sentence per line, tokens separated by spaces
@@ -43,23 +44,35 @@ def _parse(a, ap):
 
 
 def _list(a, ap):
-    from .packs import read_catalog
-    cat = read_catalog(a.models or _default_models())
+    from .packs import open_source
+    cat = open_source(a.models or _default_models())[1]
     print("code\tlanguage\tUD\tlicense\ttrain_sentences")
     for code, t in sorted(cat["treebanks"].items()):
         print(f"{code}\t{t['language_name']}\t{t['ud_version']}\t{t['license']}\t{t['train_sentences']}")
 
 
 def _download(a, ap):
-    from .packs import fetch, read_catalog, resolve
-    src = a.models or _default_models()
-    cat = read_catalog(src)
+    """Packs and the base encoder they need, so that parsing afterwards works offline."""
+    import json
+    import os
+    from .packs import ENCODER_DIR, fetch, open_source, resolve
+    src, cat = open_source(a.models or _default_models())
     try:
         codes = [resolve(cat, n) for n in a.names]
     except KeyError as e:
         ap.error(e.args[0])
+    encoders = set()
     for code in codes:
-        print(f"{code}\t{fetch(src, code)}")
+        path = fetch(src, code, cat)
+        with open(os.path.join(path, "parser_config.json"), encoding="utf-8") as f:
+            encoders.add(json.load(f)["encoder"])
+        print(f"{code}\t{path}")
+    if os.path.isdir(os.path.join(src, ENCODER_DIR)) or ENCODER_DIR in cat.get("files", {}):
+        print(f"encoder\t{fetch(src, ENCODER_DIR, cat)}")
+    else:
+        from huggingface_hub import snapshot_download
+        for name in sorted(encoders):  # the files transformers loads (no TF/Flax/ONNX copies)
+            print(f"encoder\t{snapshot_download(name, allow_patterns=['*.json', '*.safetensors', '*.model'])}")
 
 
 def _default_models():
@@ -71,7 +84,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="udmono", description=__doc__.split("\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--models", help="pack root directory or Hub repo id (default: $UDMONO_MODELS)")
+    common.add_argument("--models", help="pack root: directory, Hub repo id or URL; comma-separated = fallbacks "
+                        "(default: $UDMONO_MODELS)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("parse", parents=[common], help="parse text into CoNLL-U")
