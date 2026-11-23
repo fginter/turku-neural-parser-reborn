@@ -34,6 +34,11 @@ def parse(path):
         m = re.search(r"STANZA-TIME \S+ test: chars=(\d+) sents=(\d+) tokens=(\d+) words=(\d+) run=([\d.]+)s", line)
         if m:
             cur.update(chars=int(m.group(1)), tokens=int(m.group(3)), run=float(m.group(5)))
+            # rates as logged (from the unrounded time): recomputing them from run=, which is rounded to 0.1 s,
+            # is off by up to ~1.5% on short runs
+            r = re.search(r"\((\d+) tok/s, (\d+) chars/s\)", line)
+            if r:
+                cur.update(tok_s=int(r.group(1)), chars_s=int(r.group(2)))
             for p in PROCS:
                 t = re.search(rf" {p}=([\d.]+)s", line)
                 cur[p] = float(t.group(1)) if t else 0.0
@@ -53,5 +58,5 @@ if __name__ == "__main__":
     for r in rows:
         print("\t".join(str(x) for x in [
             r["config"], r["code"], r.get("package", ""), r["fallback"], ",".join(sorted(r["transformers"])) or "none",
-            r.get("load", ""), r["run"], r["chars"], r["tokens"], round(r["tokens"] / r["run"]),
-            round(r["chars"] / r["run"])] + [r[p] for p in PROCS] + [r["gpu_mem"]] + [r.get(m, "") for m in METRICS]))
+            r.get("load", ""), r["run"], r["chars"], r["tokens"], r.get("tok_s", round(r["tokens"] / r["run"])),
+            r.get("chars_s", round(r["chars"] / r["run"]))] + [r[p] for p in PROCS] + [r["gpu_mem"]] + [r.get(m, "") for m in METRICS]))
