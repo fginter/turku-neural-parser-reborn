@@ -577,4 +577,6 @@ Setup:
 | Each further treebank | 1.0 s | 0.8 s |
 | Memory with 10 treebanks loaded | 3.8 GB GPU allocated (4.9 GB peak while parsing); 3.2 GB RAM | 6.0 GB RAM peak |
 
-All 40 stage-1 packs load together in 149 s and take 8.7 GB of GPU memory (`roihu/export_packs.sbatch`).
+All 188 release packs load into one `Pipeline` in 1521 s and take 32.91 GB of GPU memory (export job 3161282;
+the gate rerun 3356847: 1544 s, same memory). The 40 stage-1 packs: 149 s, 8.7 GB (`roihu/export_packs.sbatch`).
+Loading is dominated by adding adapters one by one to the shared encoder; services load treebanks on demand.
