@@ -98,12 +98,12 @@ except ValueError:
 for fmt, inp in [("tokenized", "# id = 1\nKissa istuu .\n\nKoira haukkuu .\n"),
                  ("sentences", "# id = 1\nKissa istuu. Se on iso.\nKoira haukkuu\n"),
                  ("text", "Kissa istuu. Koira haukkuu.\n")]:
-    r = subprocess.run([sys.executable, "-m", "udmono", "--parser", a.parser, "--seg", a.seg, "--input-format", fmt],
+    r = subprocess.run([sys.executable, "-m", "udmono", "parse", "--parser", a.parser, "--seg", a.seg, "--input-format", fmt],
                        input=inp.encode(), capture_output=True)
     outs = read_conllu(io.StringIO(r.stdout.decode()))
     ok(f"cli {fmt}: stdin->stdout", r.returncode == 0 and len(outs) == 2, f"rc={r.returncode} n={len(outs)} "
        + r.stderr.decode()[-200:].replace("\n", " | ") if r.returncode else "")
-r = subprocess.run([sys.executable, "-m", "udmono", "--parser", a.parser, "--input-format", "text"], input=b"x",
+r = subprocess.run([sys.executable, "-m", "udmono", "parse", "--parser", a.parser, "--input-format", "text"], input=b"x",
                    capture_output=True)
 ok("cli: text without --seg is a usage error", r.returncode == 2)
 

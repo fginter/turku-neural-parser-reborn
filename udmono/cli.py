@@ -26,6 +26,8 @@ def _parse(a, ap):
     if set(keep) - set(KEEP):
         ap.error(f"--keep: unknown {sorted(set(keep) - set(KEEP))}; choose from {','.join(KEEP)}")
     if a.parser:  # development: training run directories
+        if a.input_format in ("text", "sentences") and not a.seg:
+            ap.error(f"--input-format {a.input_format} needs --seg")
         p = Pipeline(parser=a.parser, seg=a.seg, device=a.device, batch_size=a.batch_size)
     elif a.treebank:
         p = Pipeline(models=a.models, device=a.device, batch_size=a.batch_size)
