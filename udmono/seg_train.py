@@ -12,6 +12,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from .precision import autocast
 from . import conll18_ud_eval as ude
 from .conllu import read_conllu, write_conllu
 from .data import Aligner, load_json, save_json
@@ -151,7 +152,7 @@ def main(argv=None):
             s = sample(text, lab, aligner.tok, n_sub, chars_per_sub, rng, a.p_aug, drop_punct=drop_punct)
             if s:
                 batch.append(s)
-        with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+        with autocast(dev):
             logits, cmask = model([(ids, f) for ids, f, _ in batch], aligner.prefix, aligner.suffix, pad_id)
         C = logits.size(1)
         y = torch.tensor([yy + [-100] * (C - len(yy)) for _, _, yy in batch], device=dev)

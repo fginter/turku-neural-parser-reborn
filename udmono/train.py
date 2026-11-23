@@ -9,6 +9,7 @@ import time
 import numpy as np
 import torch
 
+from .precision import autocast
 from . import conll18_ud_eval as ude
 from .conllu import read_conllu, write_conllu
 from .data import Aligner, Vocabs, batches, save_json, load_json, featurize
@@ -28,7 +29,7 @@ def predict_file(model, aligner, inp, outp, batch_size=64):
     model.eval()
     sents = read_conllu(inp)
     dev = model.device
-    with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+    with autocast(dev):
         pred = model.predict_sentences(sents, aligner, batch_size)
     write_conllu(pred, outp)
 
@@ -140,7 +141,7 @@ def main(argv=None):
             if step >= max_steps:
                 break
             model.train()
-            with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+            with autocast(dev):
                 losses = model.loss([items[i] for i in idx], aligner)
             loss = sum(losses.values())
             if not torch.isfinite(loss):

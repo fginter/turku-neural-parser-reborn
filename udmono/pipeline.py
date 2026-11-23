@@ -15,6 +15,7 @@ import time
 
 import torch
 
+from .precision import autocast
 from . import conll18_ud_eval as ude
 from .api import Pipeline
 from .conllu import write_conllu
@@ -41,7 +42,7 @@ def read_text(path, errors="strict"):
 def parse_sentences(model, aligner, sents, batch_size=64):
     model.eval()
     dev = model.device
-    with torch.no_grad(), torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+    with torch.no_grad(), autocast(dev):
         return model.predict_sentences(sents, aligner, batch_size)
 
 

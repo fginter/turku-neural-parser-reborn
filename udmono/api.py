@@ -23,6 +23,7 @@ import logging
 
 import torch
 
+from .precision import autocast
 from . import formats
 from .conllu import read_conllu, write_conllu
 
@@ -108,7 +109,7 @@ class Pipeline:
         model, aligner = self.parser()
         model.eval()
         dev = model.device
-        with torch.no_grad(), torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+        with torch.no_grad(), autocast(dev):
             return model.predict_sentences(sents, aligner, self.batch_size, keep_words=keep_words)
 
     def _labels(self, text):

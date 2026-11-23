@@ -252,6 +252,7 @@ def build_model(cfg, load_pretrained=True, encoder=None):
 def predict_doc(model, doc, prefix, suffix, pad_id, n_sub=510, stride=384, batch_size=16):
     """Per-char labels for a whole RawDoc (prepared), each char from the window where it is most central."""
     import torch
+    from .precision import autocast
     lab = bytearray(len(doc.text))
     if not doc.ids:
         return lab
@@ -261,7 +262,7 @@ def predict_doc(model, doc, prefix, suffix, pad_id, n_sub=510, stride=384, batch
         wins.append((doc.ids[s0:s1], char_feats(doc, s0, s1, a, b), a, oa, ob))
     model.eval()
     dev = model.device
-    with torch.no_grad(), torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+    with torch.no_grad(), autocast(dev):
         for k in range(0, len(wins), batch_size):
             chunk = wins[k:k + batch_size]
             logits, _ = model([(w[0], w[1]) for w in chunk], prefix, suffix, pad_id)
