@@ -1,7 +1,5 @@
 """Raw text <-> UD tokens for the segmenter: alignment of a release .txt to its CoNLL-U, per-char labels,
-whitespace-normalized encoder text with subword offsets, and window sampling. No torch here."""
-import random
-
+whitespace-normalized encoder text with subword offsets, and inference windows. No torch here."""
 # per-char segmenter labels
 O, T, S = 0, 1, 2  # not a token end / token end / token end that also ends the sentence
 # whitespace type of the gap before or after a char
@@ -160,7 +158,3 @@ class RawDoc:
         cuts = [0] + [(a2 + b1) // 2 for (_, _, b1), (_, a2, _) in zip(bounds, bounds[1:])] + [len(self.text)]
         for k, (s0, a, b) in enumerate(bounds):
             yield s0, a, b, cuts[k], cuts[k + 1]
-
-    def sample_window(self, n_sub, rng=random):
-        s0 = rng.randrange(max(1, len(self.ids) - n_sub + 1))
-        return (s0,) + self.window(s0, n_sub)

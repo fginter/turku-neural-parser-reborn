@@ -234,7 +234,7 @@ class UDModel(nn.Module):
 
     # ---- prediction ----------------------------------------------------------------------
     @torch.no_grad()
-    def predict(self, items, aligner, use_tags=True, use_vec=True):
+    def predict(self, items, aligner):
         """Returns list of predicted Sentences (same tokens/comments as input)."""
         tv, tmask = self.encode(items, aligner)
         B, T = tmask.size(0), tmask.size(1)
@@ -295,8 +295,8 @@ class UDModel(nn.Module):
                     GUARD_COUNTS["long_form_lemma_copy"] += 1
                     long_forms.append(f)
                     continue
-                tags = V.tag_ids(V.upos.itos[upos[b][i]], feats[b][i]) if use_tags else []
-                lexs.append(Example(self.task_lemma, tags, f, None, b * W + i if use_vec else -1))
+                tags = V.tag_ids(V.upos.itos[upos[b][i]], feats[b][i])
+                lexs.append(Example(self.task_lemma, tags, f, None, b * W + i))
         gen = iter(self.dec.generate(lexs, flat_wv))
         lemmas = iter([f if len(f) > MAX_DEC_CHARS else next(gen) for b in range(B) for f in word_forms[b]])
         out = []

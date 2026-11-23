@@ -24,7 +24,8 @@
 - **Lemmatizer:** char seq2seq with pointer-generator copy, as in the earlier Turku/Kanerva OpenNMT lemmatizer,
   which beat Trankit's. Output = generate | copy | copy-lowercased (the last replaces a casing head).
   Every conditioning source is optional: `[task][UPOS][Feat=Val]… chars` + context vector or learned null.
-  This allows training on context-free lexicon data (form, lemma, UPOS, FEATS) alongside treebank words.
+  (Planned use: training on context-free lexicon data alongside treebank words. The `--lexicon` training option
+  was not evaluated and was removed in e0226f2; restore it from `e0226f2^` on a branch if needed.)
   **Edit-tree classification was rejected** by the owner.
 - **MWT expansion:** the same decoder with a task token.
 

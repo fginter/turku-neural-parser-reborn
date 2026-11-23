@@ -173,9 +173,6 @@ class Treebank:
             assert not bad and not unexpected, (code, stage, bad[:3], unexpected[:3])
             self.models[stage] = (model.to(store.device).eval(), aligner, name)
 
-    def has(self, stage):
-        return stage in self.models
-
     def stage(self, stage):
         """(model, aligner) with this treebank's adapter for `stage` active on the shared encoder."""
         if stage not in self.models:

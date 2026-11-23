@@ -2,7 +2,6 @@
 import json
 import random
 
-from .conllu import read_conllu
 
 MAX_PARTS = 4  # part embeddings: 0 = plain word, 1..MAX_PARTS = k-th part of an MWT (capped)
 
@@ -107,7 +106,8 @@ class Vocabs:
 
 # ---- subword alignment -----------------------------------------------------------
 class Aligner:
-    """Tokenizes reconstructed sentence text once and maps subwords to UD tokens by char spans."""
+    """Subword-tokenizes UD tokens for the parser (units()) and knows the special tokens the encoder wraps a
+    sequence in (prefix/suffix, found by probing the tokenizer, since they differ between model families)."""
 
     def __init__(self, tokenizer, max_sub_per_token=16):
         assert tokenizer.is_fast, "need a fast tokenizer (offset mapping)"
@@ -121,47 +121,6 @@ class Aligner:
                 break
         else:
             self.prefix, self.suffix = w[:1], w[-1:]
-
-    def __call__(self, text, spans):
-        enc = self.tok(text, add_special_tokens=False, return_offsets_mapping=True)
-        ids, offs = enc["input_ids"], enc["offset_mapping"]
-        # subword -> overlapping tokens (two-pointer over sorted spans)
-        tok_subs = [[] for _ in spans]
-        sub_toks = [[] for _ in ids]
-        j0 = 0
-        for si, (a, b) in enumerate(offs):
-            if b <= a:
-                continue
-            while j0 < len(spans) and spans[j0][1] <= a:
-                j0 += 1
-            j = j0
-            while j < len(spans) and spans[j][0] < b:
-                if spans[j][1] > a:
-                    tok_subs[j].append(si)
-                    sub_toks[si].append(j)
-                j += 1
-        # junk guard: cap subwords per token (keep first k-1 and last)
-        drop = set()
-        for j, subs in enumerate(tok_subs):
-            if len(subs) > self.k:
-                for si in subs[self.k - 1:-1]:
-                    if len(sub_toks[si]) == 1:
-                        drop.add(si)
-        if drop:
-            keep = [i for i in range(len(ids)) if i not in drop]
-            remap = {old: new for new, old in enumerate(keep)}
-            ids = [ids[i] for i in keep]
-            tok_subs = [[remap[s] for s in subs if s in remap] for subs in tok_subs]
-        # tokens without any subword (e.g. chars removed by normalization): borrow neighbour
-        for j, subs in enumerate(tok_subs):
-            if not subs:
-                prev = next((tok_subs[i][-1] for i in range(j - 1, -1, -1) if tok_subs[i]), 0)
-                tok_subs[j] = [min(prev, max(len(ids) - 1, 0))]
-        if not ids:  # degenerate: empty tokenization
-            ids = [self.tok.unk_token_id or 0]
-            tok_subs = [[0] for _ in spans]
-        return ids, tok_subs
-
 
     def units(self, forms):
         """Subword-tokenize each unit (UD token) on its own, as Trankit does, so no subword is shared between
@@ -212,10 +171,6 @@ def featurize(sent, aligner, vocabs, gold=True):
             it.deprel.append(vocabs.deprel.get(w.deprel))
             it.lemma.append(w.lemma)
     return it
-
-
-def load_items(path, aligner, vocabs, gold=True):
-    return [featurize(s, aligner, vocabs, gold) for s in read_conllu(path)]
 
 
 def batches(items, batch_size, shuffle, seed=0):

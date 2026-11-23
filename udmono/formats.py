@@ -94,23 +94,6 @@ def finalize(sents, newpars=None):
     return sents
 
 
-def token_only(sents):
-    """CoNLL-U input -> token-level copies (surface forms + MISC + comments) for prediction."""
-    out = []
-    for s in sents:
-        toks = []
-        for t in s.tokens:
-            cols = ["1", t.form, "_", "_", "_", "_", "_", "_", "_", t.misc or "_"]
-            toks.append(Token(t.form, t.misc, [Word(cols)]))
-        out.append(Sentence(list(s.comments), toks))
-    return out
-
-
-def given_words(sent):
-    """Per token: list of the input's word forms if it is a multiword token, else None."""
-    return [[w.form for w in t.words] if t.is_mwt else None for t in sent.tokens]
-
-
 def _valid_tree(heads):
     n = len(heads)
     if not heads or any(h < 0 or h > n for h in heads) or sum(1 for h in heads if h == 0) != 1:

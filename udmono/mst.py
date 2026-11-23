@@ -68,7 +68,7 @@ def tree_score(S, heads):
     return float(S[np.arange(1, len(heads)), heads[1:]].sum())
 
 
-def decode(scores, single_root=True):
+def decode(scores):
     S = np.array(scores, dtype=np.float64)
     N = S.shape[0]
     if N <= 1:
@@ -76,8 +76,6 @@ def decode(scores, single_root=True):
     np.fill_diagonal(S, NEG)
     S[0, :] = NEG
     heads = _cle(S.copy())
-    if not single_root:
-        return heads
     roots = np.where(heads[1:] == 0)[0] + 1
     if len(roots) == 1:
         return heads

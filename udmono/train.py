@@ -140,8 +140,6 @@ def main(argv=None):
             if step >= max_steps:
                 break
             model.train()
-            rng = {"py": random.getstate(), "torch": torch.get_rng_state(),
-                   "cuda": torch.cuda.get_rng_state() if dev.type == "cuda" else None}
             with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
                 losses = model.loss([items[i] for i in idx], aligner)
             loss = sum(losses.values())
@@ -162,12 +160,6 @@ def main(argv=None):
                 p(f"step {step}: non-finite grad norm, skipping ({bad_steps}) "
                   + " ".join(f"{k}={v.item():.3f}" for k, v in losses.items())
                   + f" n_bad_params={len(badp)} first={badp[:8]}")
-                if bad_steps == 1:
-                    trainable = {n for n, q in model.named_parameters() if q.requires_grad}
-                    torch.save({"step": step, "idx": idx, "rng": rng,
-                                "params": {k: v.detach().cpu() for k, v in model.state_dict().items()
-                                           if k in trainable or not k.startswith("encoder.")}},
-                               os.path.join(a.out, "nan_dump.pt"))
                 opt.zero_grad(set_to_none=True)
                 if bad_steps > 50:
                     sys.exit("too many non-finite steps, aborting")
