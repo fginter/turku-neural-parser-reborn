@@ -1,5 +1,14 @@
-"""Monolithic UD model: encoder (+LoRA) -> token vectors -> MWT -> word vectors ->
-tagger / biaffine parser / seq2seq lemmatizer."""
+"""The parser: one model for everything after segmentation.
+
+Data flow for a sentence of UD tokens (surface tokens as written; the segmenter produced them):
+  subwords of each token -> encoder (XLM-R + LoRA) -> scalar mix of all layers -> token vector = mean of its subwords
+  token vector -> MWT flag; flagged tokens are expanded into words by the character decoder (task MWT)
+  word vector = its token's vector + embedding of its part index (so the words of "du" = "de"+"le" differ)
+  word vectors -> UPOS, XPOS, FEATS (one class per whole FEATS string), biaffine arcs + labels, MST decoding
+  word vector + form + predicted UPOS/FEATS -> character decoder (task lemma) -> lemma
+Everything is predicted from the same encoder pass, so one forward per batch serves all tasks. Design choices and
+their history: DESIGN.md; description: docs/ARCHITECTURE.md.
+"""
 import logging
 import random
 
@@ -15,6 +24,8 @@ from .decoder import CharDecoder, Example
 
 
 # Inference guards: inputs beyond these are force-cut, never dropped. Every input character stays in the output.
+# They bound time and memory on pathological input (a whole book without punctuation, a 1M-character "token");
+# on UD test data they never fire.
 MAX_SENT_TOKENS = 400   # longer sentences are parsed in chunks; chunk roots attach to the first chunk's root (dep)
 MAX_DEC_CHARS = 128     # longer tokens are not MWT-expanded and get lemma = form (char decoder cost ~ form length)
 MAX_BATCH_SUBS = 16384  # subword budget per inference batch (on top of the sentence count)
@@ -22,7 +33,7 @@ GUARD_COUNTS = {"sent_chunked": 0, "long_form_no_mwt": 0, "long_form_lemma_copy"
 log = logging.getLogger("udmono")
 
 
-def smoothed_ce(logits, target, valid, eps):
+def smoothed_ce(logits, target, valid, eps):  # used for arcs: the candidate heads differ per sentence length
     """Cross-entropy with label smoothing spread over valid classes only (masked arc candidates excluded, which
     F.cross_entropy's label_smoothing would include at -1e9). target -100 = ignore."""
     if eps <= 0:
@@ -39,6 +50,9 @@ def mlp(i, o, drop):
 
 
 class ScalarMix(nn.Module):
+    """Learned softmax-weighted sum of all encoder layers (ELMo-style): syntax lives in middle layers, lexical
+    information lower, so the model picks its own mix instead of using the last layer."""
+
     def __init__(self, n):
         super().__init__()
         self.w = nn.Parameter(torch.zeros(n))
@@ -105,7 +119,9 @@ class UDModel(nn.Module):
         """Return token vectors (B, T, d) and token mask."""
         dev = self.device
         maxc = self.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix)
-        rows, where = [], []  # where[b] = list of (row, start)
+        # A sentence longer than the encoder's max_len is cut into several rows (no overlap); where[b] = list of
+        # (row, start subword) for item b, used below to gather each token's subwords back from the right row.
+        rows, where = [], []
         p_mask = self.cfg.get("sub_mask", 0.0) if self.training else 0.0
         mask_id = aligner.tok.mask_token_id
         for it in items:
@@ -113,7 +129,7 @@ class UDModel(nn.Module):
             for st in range(0, len(it.sub_ids), maxc):
                 w.append((len(rows), st))
                 sub = it.sub_ids[st:st + maxc]
-                if p_mask > 0 and mask_id is not None:  # input subword dropout: replace with <mask>
+                if p_mask > 0 and mask_id is not None:  # input subword dropout: replace with <mask> (regularizer)
                     sub = [mask_id if random.random() < p_mask else x for x in sub]
                 rows.append(aligner.prefix + sub + aligner.suffix)
             where.append(w)
@@ -197,7 +213,10 @@ class UDModel(nn.Module):
         lab = self.lab_scores(wv, hv, heads.clamp(min=0))
         losses["lab"] = F.cross_entropy(lab.flatten(0, 1), ign("deprel").flatten(), ignore_index=-100,
                                         label_smoothing=ls)
-        # decoder examples: lemmas and MWT expansions
+        # decoder examples: lemmas and MWT expansions.
+        # The lemmatizer is trained on a mix of gold and predicted tags (p_pred_tags), because at inference it only
+        # sees predicted ones; and every conditioning input (UPOS, FEATS, context vector) is dropped at random, so it
+        # also works when one of them is wrong or missing.
         with torch.no_grad():
             pu = upos_l.argmax(-1).tolist()
             pfd = self.feat_dicts(wv)
@@ -276,7 +295,7 @@ class UDModel(nn.Module):
         xpos = self.xpos(wv).argmax(-1).tolist()
         fdict = self.feat_dicts(wv)
         arc, hv = self.arc_scores(wv, wmask)
-        arc = arc.log_softmax(-1).cpu().numpy()
+        arc = arc.log_softmax(-1).cpu().numpy()  # log-probabilities: MST maximizes their sum = the tree's probability
         heads = []
         for b in range(B):
             n = len(word_tok[b])
@@ -344,6 +363,8 @@ class UDModel(nn.Module):
             if i is not None:
                 batch.append(i)
                 subs += n
+        # Chunks of a long sentence are joined back: word ids and heads are shifted, and each later chunk's root is
+        # attached to the first chunk's root with 'dep', so the result is still one valid tree.
         out = [None] * len(sents)
         for ci, (si, p) in enumerate(zip(owner, pred)):
             if out[si] is None:

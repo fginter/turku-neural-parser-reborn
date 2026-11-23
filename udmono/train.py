@@ -1,4 +1,11 @@
-"""Train the parser: python -m udmono.train --encoder FacebookAI/xlm-roberta-large --train X --dev Y [--test Z] --out DIR"""
+"""Train the parser on gold tokens: python -m udmono.train --encoder FacebookAI/xlm-roberta-large --train X --dev Y --out DIR
+
+The frozen recipe (DESIGN.md "Training recipe"): the defaults below are what every released model used; options
+exist for development, not tuning. Checkpoint selection is on dev only: every eval_every steps the EMA weights parse
+dev, the official scorer scores it, and the best mean of LAS, MLAS and BLEX is saved. --test is development-only:
+the release build never passes it, so test data is never seen during training or selection.
+Output in DIR: model.pt (trained weights only: LoRA + heads), config.json, vocabs.json, train.log, scores.json.
+"""
 import argparse
 import math
 import os
@@ -104,6 +111,7 @@ def main(argv=None):
     vocabs = Vocabs().build(train_sents)
     items = [featurize(s, aligner, vocabs) for s in train_sents]
     n_words = sum(len(it.word_tok) for it in items)
+    # sublinear in data size, clipped: tiny treebanks still get 2000 updates, the largest at most 20000 (a budget)
     max_steps = a.max_steps or int(min(max(25 * math.sqrt(n_words), 2000), 20000))
     eval_every = a.eval_every or max(250, min(1000, max_steps // 20))
     cfg = {"encoder": a.encoder, "lora_r": a.lora_r, "max_len": a.max_len, "max_sub_per_token": 16,
@@ -123,6 +131,8 @@ def main(argv=None):
         return (s + 1) / warm if s < warm else max(0.0, (max_steps - s) / max(1, max_steps - warm))
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda)
 
+    # EMA of the trainable weights: smoother than the live weights at the end of a linear-decay schedule, and the
+    # selected checkpoints are the EMA ones (evaluation swaps them in, then back)
     ema = {n: q.detach().float().clone() for n, q in model.named_parameters() if q.requires_grad}
     ema_params = [(n, q) for n, q in model.named_parameters() if q.requires_grad]
 
@@ -143,7 +153,9 @@ def main(argv=None):
             model.train()
             with autocast(dev):
                 losses = model.loss([items[i] for i in idx], aligner)
-            loss = sum(losses.values())
+            loss = sum(losses.values())  # equal weights: each task loss is already normalized per word
+            # A non-finite loss or gradient skips the step instead of applying it: one bad batch must not poison the
+            # weights (clipping a nan norm would scale every gradient by nan). Many in a row means a real bug: abort.
             if not torch.isfinite(loss):
                 bad_steps += 1
                 p(f"step {step}: non-finite loss, skipping ({bad_steps})")
@@ -168,7 +180,7 @@ def main(argv=None):
             gmax = max(gmax, gn.item())
             opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
             step += 1
-            d = min(a.ema, (1 + step) / (10 + step))
+            d = min(a.ema, (1 + step) / (10 + step))  # warm-up: early EMA follows the weights closely
             with torch.no_grad():
                 for n, q in ema_params:
                     ema[n].mul_(d).add_(q.detach().float(), alpha=1 - d)

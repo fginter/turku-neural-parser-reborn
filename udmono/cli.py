@@ -1,4 +1,4 @@
-"""Command line.
+"""udmono command line: raw text -> CoNLL-U for Universal Dependencies treebanks.
 
   udmono parse -t fi_tdt [input.txt] [-o output.conllu]      raw text -> CoNLL-U (stdin/stdout by default)
   udmono parse -t fi_tdt -f conllu --keep misc,words < in.conllu

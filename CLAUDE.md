@@ -30,7 +30,9 @@ Read DESIGN.md before changing architecture; the decisions there are settled unl
 - `udmono/conllu.py` reader/writer · `data.py` vocabs, subword alignment, featurization · `decoder.py` char
   seq2seq with copy (lemmas + MWT expansion) · `model.py` the model · `mst.py` Chu–Liu–Edmonds ·
   `train.py` / `seg_train.py` training CLIs · `pipeline.py` / `cli.py` / `api.py` inference · `packs.py` model
-  packs · `roihu/` Slurm scripts · `tests/`.
+  packs and sources (directory, Hub, URL) · `precision.py` bf16/fp32 · `demo.py` / `render.py` web demo ·
+  `roihu/` Slurm scripts · `deploy/rahti/` container · `notebooks/` Colab · `tests/`.
+- User docs: `README.md`, `docs/QUICKSTART.md`, `docs/TRAINING.md`, `docs/DEPLOY.md`, `docs/PACKS.md`.
 
 ## Running on Roihu (CSC)
 - `BASE=/scratch/project_2000539/filip/tnpp-reborn`; code in `$BASE/turku-neural-parser-reborn`;

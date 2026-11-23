@@ -1,12 +1,21 @@
-"""Segmenter: raw text -> tokens and sentences. Per-char labels O/T/S (rawtext.py) predicted by a conv head over
-encoder subword vectors + char, position-in-subword and whitespace features. See STAGE2.md."""
+"""Segmenter: raw text -> sentences of tokens.
+
+Each character gets a label (rawtext.py): O (inside a token), T (last char of a token), S (last char of a token
+that ends a sentence). Labelling characters, not subwords, is necessary because UD token boundaries often fall
+inside a subword ("can't" -> "ca" "n't", Chinese without spaces). Per character, the vector of its subword (from the
+encoder) is combined with features the subword vector cannot carry: the character itself (hashed), its position in
+the subword, and the whitespace before and after it (none / space / newline / blank line); two residual
+convolutions over neighbouring characters then predict the label. Long documents are labelled in overlapping
+windows (rawtext.RawDoc.predict_windows), each character taken from the window where it is most central.
+Design notes: STAGE2.md.
+"""
 import random
 import unicodedata
 
 from .conllu import Sentence, Token, Word
 from .rawtext import O, S, T, RawDoc, is_cjk, ws_types
 
-N_CHAR_BUCKETS = 16384
+N_CHAR_BUCKETS = 16384  # characters are hashed (code point mod N): no vocabulary, any script works
 FORCED_BREAKS = [0]  # sentence breaks forced by decode()'s max_tokens guard
 POS_ALONE, POS_FIRST, POS_INSIDE, POS_LAST, POS_OUT = range(5)  # char position in its subword; OUT = whitespace
 
@@ -55,7 +64,9 @@ def punct_end_rate(text, lab):
 
 
 def augment(text, lab, rng, p=0.1, drop_punct=True):
-    """Noise for robustness beyond the benchmark layout; text and per-char labels stay aligned."""
+    """Noise for robustness beyond the benchmark layout; text and per-char labels stay aligned.
+    UD .txt files are tidy (one paragraph per line, sentences punctuated and capitalized). Real input is not, so
+    the segmenter must not learn "newline = sentence end" or "capital letter = sentence start" as hard rules."""
     t, l = list(text), list(lab)
     if rng.random() < p:  # re-flow whitespace: unwrap, re-wrap at a random width, paragraph breaks
         for i, ch in enumerate(t):
@@ -138,7 +149,9 @@ def _clean(s):
 
 
 def decode(text, lab, max_tokens=300):
-    """Per-char labels -> list of sentences, each a list of (start, end) token spans in text."""
+    """Per-char labels -> list of sentences, each a list of (start, end) token spans in text. Whitespace is never
+    part of a token. A sentence is force-ended after max_tokens tokens, so text without any predicted sentence end
+    (a list, a table, junk) cannot become one huge sentence for the parser."""
     sents, cur, start = [], [], None
     n = len(text)
     for i in range(n):

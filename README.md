@@ -1,10 +1,26 @@
 # udmono
 
 Raw text → CoNLL-U for Universal Dependencies treebanks: sentence splitting, tokenization, multiword-token
-expansion, UPOS/XPOS/FEATS, lemmas and dependency trees. One XLM-R-large encoder shared by all treebanks; each
-treebank adds a small LoRA adapter pack (~170 MB). Successor to the Turku Neural Parser. *(`udmono` is a working name.)*
+expansion, UPOS/XPOS/FEATS, lemmas and dependency trees. Models for all 188 UD 2.18 treebanks that have training
+data. One XLM-R-large encoder shared by all treebanks; each treebank adds a small LoRA adapter pack (~180 MB).
+Successor to the Turku Neural Parser. *(`udmono` is a working name.)*
 
-Results (raw text, official CoNLL 2018 scorer, paired bootstrap per treebank + Wilcoxon over treebanks):
+```bash
+pip install git+https://github.com/fginter/turku-neural-parser-reborn
+echo "Tämä on testi. Toinen lause." | udmono parse --models <model root> -t fi_tdt
+```
+
+```python
+from udmono import Pipeline
+nlp = Pipeline("en_ewt", models="<model root>")
+print(nlp("The parser was developed in Turku. It parses raw text.").conllu)
+```
+
+All the ways to run it (CLI, Python, web demo, Colab, container, Space): **[docs/QUICKSTART.md](docs/QUICKSTART.md)**.
+
+## Results
+
+Raw text in, official CoNLL 2018 scorer, paired bootstrap per treebank + Wilcoxon over treebanks:
 - **vs Trankit-large, UD 2.5, 28 treebanks:** no significant loss on any tagging or parsing metric; LAS +0.88,
   Lemmas +1.32, BLEX +1.92 on average.
 - **vs Stanza 1.15 treebank-matched models (transformer where Stanza has one), UD 2.18, all 188 treebanks**
@@ -17,56 +33,37 @@ Results (raw text, official CoNLL 2018 scorer, paired bootstrap per treebank + W
       (not comparable).
   - Without those 7: LAS +4.57, 2 significant losses (both under 1.1 LAS); Lemmas +1.72, better on 163/175.
   - Faster on GPU on 156/182 (median 1.7×).
-  - See `docs/EVALUATION.md`.
 
-Documentation:
-- `docs/ARCHITECTURE.md`: the models as built.
-- `docs/PACKS.md`: model pack format and distribution.
-- `docs/EVALUATION.md`: method and full results.
-- `docs/REPRODUCE.md`: building a release from a UD release.
-- `DESIGN.md`: decisions, history and findings.
-- `STAGE2.md`: raw-text design notes.
-- `docs/BASELINES.md`: baseline choices.
+Method, per-treebank tables and limitations: [docs/EVALUATION.md](docs/EVALUATION.md). The numbers can be
+re-checked from the raw outputs with `tools/audit_eval.py` (`roihu/audit.sbatch`).
 
-## Install
+## Documentation
 
-```bash
-pip install -e .                 # torch, transformers>=5, peft, safetensors, huggingface_hub
-# Linux without a GPU: first  pip install torch --index-url https://download.pytorch.org/whl/cpu
-```
+| | |
+|---|---|
+| [docs/QUICKSTART.md](docs/QUICKSTART.md) | install and run: CLI, Python API, demo, Colab, container |
+| [docs/TRAINING.md](docs/TRAINING.md) | train, evaluate and package models for a treebank |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | publish models (Hub, URL mirror), package (PyPI), demo (Space, Rahti) |
+| [docs/PACKS.md](docs/PACKS.md) | model pack format, model sources (directory, Hub, URL), caching |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the models as built |
+| [docs/EVALUATION.md](docs/EVALUATION.md) | evaluation method and full results |
+| [docs/REPRODUCE.md](docs/REPRODUCE.md) | building a whole release from a UD release (Roihu, Slurm) |
+| [docs/BASELINES.md](docs/BASELINES.md) | baseline choices |
+| [DESIGN.md](DESIGN.md), [STAGE2.md](STAGE2.md) | decisions, history, findings; raw-text design notes |
 
-## Use
+## Code map
 
-Models are referred to by UD treebank code (`fi_tdt`, `en_ewt`, …). `--models` / `models=` is a local pack
-directory or a Hugging Face Hub repo (default `$UDMONO_MODELS`).
+| | |
+|---|---|
+| `udmono/api.py`, `cli.py` | Python API (`Pipeline`) and the `udmono` command |
+| `udmono/packs.py` | model packs: sources, download, shared encoder with one adapter per treebank, export |
+| `udmono/segment.py`, `rawtext.py` | segmenter: raw text → sentences and tokens |
+| `udmono/model.py`, `decoder.py`, `mst.py` | parser: MWT, tags, lemmas, trees |
+| `udmono/formats.py`, `conllu.py` | input formats, metadata, CoNLL-U reading/writing |
+| `udmono/train.py`, `seg_train.py`, `pipeline.py` | training and raw-text evaluation from run directories |
+| `udmono/demo.py`, `render.py` | web demo |
+| `tests/` | unit tests (no models needed: `test_mst`, `test_conllu`, `test_sources`) and model tests |
+| `roihu/`, `tools/` | Slurm jobs (CSC Roihu) and evaluation tools |
 
-```bash
-udmono list --models packs
-udmono parse --models packs -t fi_tdt input.txt -o output.conllu
-udmono parse --models packs -t en_ewt -f conllu --keep misc,words < in.conllu > out.conllu
-```
-Input formats (`-f`): `text` (default; sentences and tokens predicted), `sentences` (one per line), `tokenized`
-(one sentence per line, space-separated tokens), `conllu` (tokens taken from the input).
-
-```python
-from udmono import Pipeline
-nlp = Pipeline(["fi_tdt", "en_ewt"], models="packs")     # one shared encoder in memory
-doc = nlp("Tämä on lause. Toinen lause.", treebank="fi_tdt")
-print(doc.conllu)
-for s in doc:
-    for w in s.words:
-        print(w.form, w.lemma, w.upos, w.head, w.deprel)
-nlp.parse_conllu(open("in.conllu").read(), keep=("misc",), treebank="en_ewt")
-```
-
-Web demo (local, http://localhost:7860; also the HF Space): `pip install -e '.[demo]'` and
-`python space/app.py --models packs`. See `space/README.md`.
-
-## Training and evaluation on Roihu (CSC)
-
-`bash roihu/setup.sh` once (venv over `module load python-pytorch`). Training is by Slurm arrays over a treebank
-list: segmenter (`udmono.seg_train`), parser (`udmono.train`), then raw-text evaluation (`udmono.pipeline`);
-see `roihu/release218.sbatch`. Runs go to `$BASE/runs/xlm-roberta-large/<code>_<tag>_{seg,parser,raw}`.
-Export runs as packs: `bash tools/export_packs.sh` (UD 2.18 build → `$BASE/packs/ud218`) or
-`python -m udmono.packs export --parser RUN --seg RUN --ud-dir UD_X-Y --ud-version 2.18 --out ROOT`.
-Tests: `python tests/test_mst.py`, `tests/run_tests.sh <UD_French-GSD dir>` (overfit), `roihu/test_packs.sbatch`.
+License: Apache-2.0 for the code. Each model pack inherits the license of the treebank it was trained on (listed
+by `udmono list`).

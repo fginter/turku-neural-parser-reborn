@@ -1,6 +1,11 @@
-"""Train the segmenter on a release *-ud-train.txt aligned to its CoNLL-U; select on dev .txt Tokens/Sentences.
-python -m udmono.seg_train --encoder FacebookAI/xlm-roberta-large --train X.conllu --dev Y.conllu --out DIR
-(the .txt next to each .conllu is the raw text)"""
+"""Train the segmenter: python -m udmono.seg_train --encoder FacebookAI/xlm-roberta-large --train X.conllu --dev Y.conllu --out DIR
+
+Learns sentence and token boundaries from raw text: the release's *-ud-train.txt (next to each .conllu) is aligned
+to its tokens (rawtext.align), giving one label per character. Training samples random windows of the training
+text with noise (segment.augment); selection is on the mean of dev Tokens and Sentences F1, computed by segmenting
+the whole dev .txt and scoring with the official script. Output in DIR: seg.pt, seg_config.json, seg_train.log,
+seg_scores.json.
+"""
 import argparse
 import logging
 import os

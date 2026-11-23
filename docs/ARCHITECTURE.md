@@ -79,7 +79,8 @@ shared encoder states.
 
 ### Training recipe (frozen; `udmono/train.py` defaults)
 
-- AdamW: LoRA lr 5e-4, heads 1e-3; 5% warmup, linear decay; gradient clip 1.0; bf16; batch 32 sentences.
+- AdamW: LoRA lr 5e-4, heads 1e-3; 5% warmup, linear decay; gradient clip 1.0; bf16 (fp32 on GPUs without bf16,
+  `udmono/precision.py`); batch 32 sentences.
 - Steps = 25·√(train words), clipped to [2000, 20000].
 - Regularization:
   - 15% of input subwords replaced by `<mask>`;

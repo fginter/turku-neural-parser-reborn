@@ -75,9 +75,14 @@
 - **Treebank codes only** (`fi_tdt`), no language-code defaults until a reviewed defaults table exists (owner,
   2026-11-14); an unknown name lists the same-language candidates.
 - **Interfaces.** Python `Pipeline("fi_tdt")` / `.load()` / `treebank=` on every `parse_*`, returning a
-  `Document` (list of Sentences with `.conllu`); CLI `udmono parse|list|download`; web demo `space/app.py`
-  (Gradio, runs locally and as an HF Space on ZeroGPU), not part of the package (`[demo]` extra). The package
-  name `udmono` is a placeholder; the public name is open.
+  `Document` (list of Sentences with `.conllu`); CLI `udmono parse|list|download|demo`; web demo
+  `udmono/demo.py` (Gradio, `[demo]` extra; the same app runs locally, in Colab, as an HF Space on ZeroGPU and
+  on Rahti). The package name `udmono` is a placeholder; the public name is open.
+- **Model sources (2026-11-23):** a pack root is a directory, a Hub repo or a plain URL (static copy, e.g. Allas);
+  comma-separated roots are fallbacks; a root may carry its own base-encoder copy, so the models do not depend on
+  the Hub (`docs/PACKS.md`).
+- **Precision (2026-11-23):** bf16 autocast only on GPUs with native bf16 (capability ≥ 8), fp32 elsewhere
+  (`udmono/precision.py`); the free Colab T4 would otherwise fail or emulate bf16.
 
 ## Considered and parked
 - Longer left context: possible via windows, expected to help tagging/lemmas more than parsing; not a priority.

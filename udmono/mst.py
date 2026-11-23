@@ -1,5 +1,9 @@
 """Chu-Liu-Edmonds maximum spanning arborescence with a single-root constraint.
 
+UD trees have exactly one word attached to ROOT, but the unconstrained maximum tree may have several. decode()
+then retries with each candidate as the only root and keeps the best-scoring tree: every word for sentences of up
+to 100 words (exact), only the words the unconstrained tree put under ROOT for longer ones (fast; rarely matters).
+
 scores[d, h] = score of head h for dependent d; node 0 is the artificial ROOT.
 Returns heads (np.int64 array, heads[0] = -1).
 """

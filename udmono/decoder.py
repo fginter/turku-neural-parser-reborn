@@ -6,6 +6,11 @@ optional (MWT expansion has no tags; training drops them at random):
   source sequence : [task] chars [UPOS=..] [Feat=Val]...  (Universal Lemmatizer order)
   decoder init    : f(context vector or learned null, source summary)
   output dist     : g_gen * P_vocab + g_copy * Copy(src) + g_low * Copy(lower(src))
+
+Why copying: most lemmas are mostly the form (Finnish "taloissa" -> "talo"), so copying characters generalizes to
+unseen words and to characters never seen in training (out-of-vocabulary chars get temporary ids, "ext" below).
+The lowercased copy handles sentence-initial capitals without a separate casing model. The context vector (the word's
+encoder vector) lets the lemma depend on the sentence, e.g. for ambiguous forms; it stays (owner decision).
 """
 import torch
 import torch.nn as nn

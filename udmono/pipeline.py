@@ -1,6 +1,6 @@
 """Command line: input (raw text, sentences, tokenized or CoNLL-U) -> CoNLL-U.
 
-python -m udmono --parser DIR [--seg DIR] [--input-format text|sentences|tokenized|conllu] [--input F] [--output F]
+python -m udmono.pipeline --parser DIR [--seg DIR] [--input-format text|sentences|tokenized|conllu] [--input F] [--output F]
   --comment-lines   in text format, lines starting with '# ' are metadata, not text (always on in the line formats)
   --keep LIST       conllu input: columns copied verbatim from the input, '_' included
                     (words,upos,xpos,feats,lemma,tree,deps,misc; default misc). Empty nodes (enhanced UD) are kept
@@ -8,6 +8,10 @@ python -m udmono --parser DIR [--seg DIR] [--input-format text|sentences|tokeniz
   --encoding-errors strict (default: stop on invalid UTF-8) | replace (U+FFFD, for large unattended runs)
   --gold F          score the output against this CoNLL-U with the official script
 Input/output default to stdin/stdout; progress, timing and scores go to stderr.
+
+This is the development and build-time entry point: it runs training run directories (not packs) and is what the
+release build used for the raw-text evaluation (roihu/release218.sbatch, its "TIME" and "RAW" lines are the
+published speed and scores). Users run packs through `udmono parse` (cli.py), which shares run() below.
 """
 import argparse
 import sys

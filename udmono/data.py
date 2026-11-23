@@ -1,4 +1,4 @@
-"""Vocabularies, subword alignment, featurization and batching."""
+"""Vocabularies (treebank label sets), subword tokenization of UD tokens, featurization of sentences, batching."""
 import json
 import random
 
@@ -124,10 +124,11 @@ class Aligner:
 
     def units(self, forms):
         """Subword-tokenize each unit (UD token) on its own, as Trankit does, so no subword is shared between
-        units. Returns (ids, unit_subs) like __call__."""
+        units and every token has its own subwords to pool. Returns (ids, unit_subs): all subword ids of the
+        sentence, and per unit the indices of its subwords in ids."""
         ids, unit_subs = [], []
         for u in self.tok(list(forms), add_special_tokens=False)["input_ids"]:
-            if len(u) > self.k:  # junk guard: keep first k-1 and last
+            if len(u) > self.k:  # junk guard (URLs, base64, long numbers): keep first k-1 and last subword
                 u = u[:self.k - 1] + u[-1:]
             if not u:
                 u = [self.tok.unk_token_id or 0]
