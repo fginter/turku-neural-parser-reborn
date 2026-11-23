@@ -222,6 +222,22 @@ class Store:
             self.loaded[code] = Treebank(self, code, fetch(self.source, code, self.catalog))
         return self.loaded[code]
 
+    def unload(self, name):
+        """Drop a treebank: its adapters leave the shared encoder and its heads are freed (the encoder stays). Used by
+        long-running services to bound memory; the treebank can be loaded again later."""
+        code = self.resolve(name)
+        if code not in self.loaded:
+            return
+        if len(self.loaded) == 1:  # peft injects LoRA layers into the base in place and cannot drop its last adapter
+            raise ValueError(f"{code} is the only loaded treebank; load another one first or make a new Pipeline")
+        tb = self.loaded.pop(code)
+        names = [n for _, _, n in tb.models.values()]
+        for n in names:
+            self.encoder.delete_adapter(n)
+        if self.active in names:
+            self.active = None
+        tb.models.clear()
+
     def _base(self, cfg):
         """The shared encoder; every pack must use the same base model and LoRA rank (the frozen recipe)."""
         key = (cfg["encoder"], cfg["lora_r"])

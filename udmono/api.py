@@ -23,9 +23,9 @@ import logging
 
 import torch
 
-from .precision import autocast
 from . import formats
 from .conllu import read_conllu, write_conllu
+from .precision import autocast
 
 log = logging.getLogger("udmono")
 
@@ -64,6 +64,16 @@ class Pipeline:
         if codes:
             self._active = codes[-1]
         return codes
+
+    def unload(self, *names):
+        """Free loaded treebanks (the shared encoder stays loaded)."""
+        if self._store is None:
+            raise ValueError("this Pipeline was built from run directories (parser=/seg=)")
+        for n in names:
+            code = self._store.resolve(n)
+            self._store.unload(code)
+            if self._active == code:
+                self._active = None
 
     @property
     def treebanks(self):

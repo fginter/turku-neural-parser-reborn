@@ -1,0 +1,75 @@
+# Web demo on Rahti: persistent model cache, one pod, service, public HTTPS route.
+#   oc apply -f deploy/rahti/demo.yaml        (after pushing the image; see deploy/rahti/README.md)
+# Edit the three values marked EDIT. Memory: ~3 GB for the encoder + ~0.3 GB per loaded treebank.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: udmono-cache
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi            # encoder 2.2 GB + 0.18 GB per treebank actually used
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: udmono-demo
+  labels: {app: udmono-demo}
+spec:
+  replicas: 1                  # the cache volume is ReadWriteOnce, and one pod serves requests one at a time
+  strategy: {type: Recreate}   # the old pod must release the volume before the new one starts
+  selector:
+    matchLabels: {app: udmono-demo}
+  template:
+    metadata:
+      labels: {app: udmono-demo}
+    spec:
+      containers:
+      - name: demo
+        image: image-registry.apps.2.rahti.csc.fi/EDIT-rahti-project/udmono-demo:latest   # EDIT
+        ports:
+        - containerPort: 7860
+        env:
+        - name: UDMONO_MODELS  # EDIT: Hub repo id and/or URL root(s), comma-separated = fallbacks
+          value: "TurkuNLP/udmono-models"
+        - name: UDMONO_PRELOAD # loaded before the server starts listening; others load on first use
+          value: "en_ewt fi_tdt"
+        - name: OMP_NUM_THREADS  # = the CPU limit; torch would otherwise start one thread per node core
+          value: "4"
+        resources:             # Rahti: limit <= 5 x request, at most 4 CPUs / 16 GiB per container
+          requests: {cpu: "1", memory: 2Gi}
+          limits: {cpu: "4", memory: 8Gi}
+        volumeMounts:
+        - {name: cache, mountPath: /cache}
+        startupProbe:          # the first start downloads the encoder (2.2 GB): allow up to 30 min
+          httpGet: {path: /, port: 7860}
+          periodSeconds: 10
+          failureThreshold: 180
+        readinessProbe:
+          httpGet: {path: /, port: 7860}
+          periodSeconds: 30
+      volumes:
+      - name: cache
+        persistentVolumeClaim: {claimName: udmono-cache}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: udmono-demo
+spec:
+  selector: {app: udmono-demo}
+  ports:
+  - {name: http, port: 7860, targetPort: 7860}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: udmono-demo
+  annotations:
+    haproxy.router.openshift.io/timeout: 120s       # long inputs on CPU take a while
+spec:
+  host: udmono-demo.2.rahtiapp.fi                     # EDIT: any free name under .2.rahtiapp.fi
+  to: {kind: Service, name: udmono-demo}
+  port: {targetPort: http}
+  tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}

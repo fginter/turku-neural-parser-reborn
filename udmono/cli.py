@@ -4,6 +4,7 @@
   udmono parse -t fi_tdt -f conllu --keep misc,words < in.conllu
   udmono list                                                treebanks available in the model source
   udmono download fi_tdt en_ewt                              fetch packs ahead of time (e.g. before going offline)
+  udmono demo --models ROOT [--share]                        web demo (pip install 'udmono[demo]')
 
 -t takes a UD treebank code (see udmono list). Models come from --models: a local pack root, a Hugging Face Hub
 repo or an https:// URL of a copy of a root; several separated by commas are tried in order (default
@@ -75,6 +76,14 @@ def _download(a, ap):
             print(f"encoder\t{snapshot_download(name, allow_patterns=['*.json', '*.safetensors', '*.model'])}")
 
 
+def _demo(a, ap):
+    import importlib.util
+    if importlib.util.find_spec("gradio") is None:
+        ap.exit(1, "udmono: error: the demo needs gradio: pip install 'udmono[demo]'\n")
+    from .demo import run
+    run(a)
+
+
 def _default_models():
     from .packs import DEFAULT_MODELS
     return DEFAULT_MODELS
@@ -112,6 +121,11 @@ def main(argv=None):
     d = sub.add_parser("download", parents=[common], help="download packs (treebank codes)")
     d.add_argument("names", nargs="+")
     d.set_defaults(func=_download)
+
+    w = sub.add_parser("demo", help="web demo (needs: pip install 'udmono[demo]')")
+    from .demo import add_args
+    add_args(w)
+    w.set_defaults(func=_demo)
 
     a = ap.parse_args(argv)
     try:
