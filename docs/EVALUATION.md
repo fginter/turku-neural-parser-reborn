@@ -5,8 +5,16 @@
 - **Protocol (CoNLL 2018 shared task):**
   - Input is the release's raw test text (`*-ud-test.txt`). Every system does its own sentence splitting and
     tokenization.
-  - Output is scored against the gold CoNLL-U with the official `conll18_ud_eval.py` (vendored unchanged in
-    `udmono/`). The scorer aligns on characters, so tokenization errors carry into every metric.
+  - Output is scored against the gold CoNLL-U with the official `conll18_ud_eval.py` (vendored in `udmono/`).
+    The scorer aligns on characters, so tokenization errors carry into every metric.
+  - The vendored copy differs from the CoNLL 2018 shared-task release (github.com/ufal/conll2018) only outside the
+    scoring: error messages give line numbers, and the result table is built by a function. Rescoring all 940
+    outputs (ours and Stanza's) with both copies gives identical numbers (`tools/audit_eval.py`, check E4).
+  - **Stanza `<UNK>` tokens:** Stanza's tokenizer writes `<UNK>` as the FORM of overlong tokens (long URLs), which
+    the scorer rejects because the tokens no longer concatenate to the text. In en_ewt (all three Stanza configs,
+    1–2 tokens each) the original FORM is restored from Stanza's own character offsets before scoring
+    (`tools/stanza_fix_unk.py`, called by `tools/compare_stanza.sh`); nothing else is changed. Without the repair
+    Stanza would have no en_ewt score at all.
 - **Data:** UD 2.18. Stanza 1.15 is trained on UD 2.18 too, so both systems have the same train and test data.
 - **Baselines:** what a user gets, run by us on the same GPU node type (GH200):
   - **Stanza `tb`:** treebank-matched. Each processor uses the model trained on the test treebank, preferring a
