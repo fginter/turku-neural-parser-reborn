@@ -1,0 +1,86 @@
+# Deploying: models, package, demo
+
+Five channels: the models on the **Hugging Face Hub** (default) and as a **URL mirror** (CSC Allas), the code on
+**PyPI**, and the web demo as a **Hugging Face Space** and on **Rahti**. Names are placeholders until the public name
+is decided: `udmono` (package, CLI), `TurkuNLP/udmono-models` (Hub repo, `DEFAULT_MODELS` in `udmono/packs.py`).
+A rename touches `pyproject.toml`, the `udmono/` directory, `DEFAULT_MODELS` and these docs.
+
+## 0. A publishable root
+
+```bash
+sbatch roihu/publish_root.sbatch        # RELEASE=ud2.18-v1 NAME=... REPO=... to override
+```
+
+It writes `$BASE/publish/ud2.18-v1/`: the 188 packs, `catalog.json` with sizes and sha256 of every file, a model card
+(`README.md`, per-treebank license and test scores) and a copy of the base encoder (`encoder/`), all world-readable.
+Size ~35 GB. Both model channels below upload this directory unchanged, so they serve identical files.
+
+## 1. Models on the Hugging Face Hub
+
+```bash
+pip install -U huggingface_hub
+hf auth login                      # a write token of an account in the org (older versions: huggingface-cli login)
+python - <<'PY'
+from huggingface_hub import HfApi
+api, repo = HfApi(), "TurkuNLP/udmono-models"
+api.create_repo(repo, repo_type="model", exist_ok=True)
+api.upload_large_folder(repo_id=repo, repo_type="model",
+                        folder_path="/scratch/project_2000539/filip/tnpp-reborn/publish/ud2.18-v1")
+api.create_tag(repo, tag="ud2.18-v1", repo_type="model")   # the release = a tag; later releases add tags
+PY
+```
+
+- The encoder copy in the repo is optional on the Hub (packs name `FacebookAI/xlm-roberta-large`, and without the
+  copy it comes from that repo). Keeping it makes the models independent of that repo staying available.
+- Licenses: the card's metadata says `license: other`; each pack inherits its treebank's license
+  (`meta.json`, listed in the card). Some treebanks are non-commercial (CC BY-NC-SA).
+- `upload_large_folder` resumes after an interruption: rerun the same call.
+
+## 2. Models as a URL mirror (CSC Allas)
+
+A static copy of the root on any web server works as a model source (`docs/PACKS.md`, "Sources"); a public Allas
+bucket is the natural one at CSC, served at `https://a3s.fi/<bucket>/<path>`.
+
+```bash
+module load allas && allas-conf --mode s3cmd
+s3cmd mb s3://udmono-models
+s3cmd sync --acl-public $BASE/publish/ud2.18-v1/ s3://udmono-models/ud2.18-v1/
+curl -sf https://a3s.fi/udmono-models/ud2.18-v1/catalog.json | head -c 200      # check
+```
+
+Users then set `UDMONO_MODELS=TurkuNLP/udmono-models,https://a3s.fi/udmono-models/ud2.18-v1`: Hub first, Allas
+if the Hub fails. Once the URL is fixed it can go into `DEFAULT_MODELS`.
+Never overwrite a published release path: the cache assumes packs under a URL do not change.
+
+## 3. Package on PyPI
+
+```bash
+python -m pip install -U build twine
+python -m build                                  # dist/udmono-<version>.tar.gz and .whl
+python -m twine check dist/*
+python -m twine upload --repository testpypi dist/*   # try first: pip install -i https://test.pypi.org/simple/ udmono
+python -m twine upload dist/*
+```
+
+- Version: `udmono/__init__.py` (`__version__`). Tag the commit (`git tag v0.1.0`).
+- `roihu/test_install.sbatch` builds the wheel and installs it in a clean venv: run it before uploading.
+- The PyPI name must be free; check https://pypi.org/project/<name>/ when the name is decided.
+
+## 4. Web demo as a Hugging Face Space
+
+```bash
+python -c "from huggingface_hub import HfApi; HfApi().create_repo('TurkuNLP/udmono-demo', repo_type='space', space_sdk='gradio')"
+git clone https://huggingface.co/spaces/TurkuNLP/udmono-demo && cd udmono-demo
+cp <checkout>/space/{app.py,requirements.txt,README.md} . && git add . && git commit -m demo && git push
+```
+
+- Space settings → Variables: `UDMONO_MODELS` (the Hub repo, optionally with the Allas fallback),
+  `UDMONO_PRELOAD` (e.g. `en_ewt fi_tdt`).
+- Hardware: **ZeroGPU** (a GPU attached per request; needs a PRO or organization account) or **CPU basic** (free,
+  16 GB RAM: fine for a few treebanks, ~1–3 s per paragraph).
+- `requirements.txt` installs the package from GitHub (the repository must be public); after the PyPI release, pin
+  `udmono[demo]==<version>` instead.
+
+## 5. Web demo on Rahti (CSC)
+
+CPU container + persistent model cache + HTTPS route: `deploy/rahti/README.md`.
