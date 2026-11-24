@@ -6,9 +6,10 @@ Pick a treebank by its UD code (`fi_tdt`, `en_ewt`, …; `udmono list` shows the
 **Models.** Each treebank has a model pack (~180 MB); all packs share one base encoder
 (`FacebookAI/xlm-roberta-large`, 2.2 GB). Both are downloaded automatically the first time you use a treebank and
 cached, so you need not set anything:
-- Packs come from the default source, the Hugging Face Hub repo `TurkuNLP/udmono-models`. They are cached in the
-  Hugging Face cache (`~/.cache/huggingface/hub`, or `$HF_HOME/hub`), like the encoder. Packs from a URL source are
-  cached in `~/.cache/udmono` instead (`$UDMONO_CACHE`, or `$XDG_CACHE_HOME/udmono`).
+- Packs come from the default source, the Hugging Face Hub repo `TurkuNLP/udmono-models`, and are cached in
+  `~/.cache/udmono` (`$UDMONO_CACHE`, or `$XDG_CACHE_HOME/udmono`), whatever their source. The encoder goes to the
+  Hugging Face cache (`~/.cache/huggingface`, or `$HF_HOME`), shared with other transformers use. Each download
+  prints one line to stderr saying where it goes.
 - `udmono download fi_tdt en_ewt` fetches packs and the encoder ahead of time; after that, `HF_HUB_OFFLINE=1` runs
   without network access.
 - To use other models, set `--models` (or `models=` in Python, or `$UDMONO_MODELS`) to a local directory, a Hub

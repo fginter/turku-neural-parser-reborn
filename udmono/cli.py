@@ -47,7 +47,7 @@ def _parse(a, ap):
 def _list(a, ap):
     from .packs import open_source
     cat = open_source(a.models or _default_models())[1]
-    print("code\tlanguage\tUD\tlicense\ttrain_sentences")
+    print("code\tlanguage\tUD\ttreebank_license\ttrain_sentences")
     for code, t in sorted(cat["treebanks"].items()):
         print(f"{code}\t{t['language_name']}\t{t['ud_version']}\t{t['license']}\t{t['train_sentences']}")
 

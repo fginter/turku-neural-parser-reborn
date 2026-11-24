@@ -21,9 +21,10 @@ import json
 import logging
 import os
 import re
+import sys
 
 PACK_FORMAT = 1
-DEFAULT_MODELS = os.environ.get("UDMONO_MODELS", "TurkuNLP/udmono-models")  # placeholder until the name is decided
+DEFAULT_MODELS = os.environ.get("UDMONO_MODELS", "TurkuNLP/udmono-models")
 STAGES = ("parse", "seg")
 log = logging.getLogger("udmono")
 FILES = {"parse": ("parser.safetensors", "parser_config.json"), "seg": ("seg.safetensors", "seg_config.json")}
@@ -43,9 +44,12 @@ def _save_json(obj, path):
 # ---- sources: local directory, Hub repo or URL --------------------------------------------------------------------
 # Three kinds of model root, so that the models stay reachable if one channel goes away:
 #   local directory   /path/to/packs           read in place; catalog.json optional (built from the packs present)
-#   Hub model repo    org/name                  huggingface_hub download + cache (the default channel)
+#   Hub model repo    org/name                  huggingface_hub download (the default channel)
 #   plain URL         https://host/path/ud218   a static copy of a root (Allas bucket, Rahti, any web server);
-#                                               needs catalog.json, files are cached under $UDMONO_CACHE
+#                                               needs catalog.json
+# Downloaded packs from either kind are cached under $UDMONO_CACHE (default ~/.cache/udmono): Hub repos in hub/,
+# URL roots in url/. The base encoder from the Hub stays in the Hugging Face cache, shared with other transformers
+# use. Every download is announced on stderr with its destination.
 # A source spec may list several roots separated by commas: the first one whose catalog can be read is used, so
 # "org/name,https://mirror/..." falls back to the mirror when the Hub is unreachable.
 CACHE = os.environ.get("UDMONO_CACHE") or os.path.join(
@@ -57,6 +61,12 @@ ENCODER_DIR = "encoder"  # optional copy of the base encoder inside a root (pyth
 
 def is_url(source):
     return source.startswith(("http://", "https://"))
+
+
+def _announce(what, source, dest, nbytes=None):
+    size = f" ({nbytes / 1e6:.0f} MB)" if nbytes else ""
+    print(f"udmono: downloading {what}{size} from {source} to {dest} (set UDMONO_CACHE to change)", file=sys.stderr,
+          flush=True)
 
 
 def _url_cache(url):
@@ -110,6 +120,9 @@ def _fetch_url(root, rel, catalog=None):
     files = ((catalog or {}).get("files") or {}).get(rel)
     if files is None:
         files = {f: None for f in PACK_FILES}
+    missing = [n for n in files if not os.path.exists(os.path.join(cache, rel, n))]
+    if missing:
+        _announce(rel, base, os.path.join(cache, rel), sum((files[n] or {}).get("bytes", 0) for n in missing))
     for name, info in files.items():
         try:
             _download(f"{base}/{rel}/{name}", os.path.join(cache, rel, name), (info or {}).get("sha256"))
@@ -126,7 +139,13 @@ def fetch(source, pattern, catalog=None):
     if is_url(source):
         return _fetch_url(source, pattern, catalog)
     from huggingface_hub import snapshot_download
-    root = snapshot_download(source, allow_patterns=[pattern, pattern + "/*"])
+    cache, patterns = os.path.join(CACHE, "hub"), [pattern, pattern + "/*"]
+    if pattern != "catalog.json":
+        try:
+            snapshot_download(source, allow_patterns=patterns, cache_dir=cache, local_files_only=True)
+        except Exception:  # not cached yet
+            _announce(pattern, source, cache)
+    root = snapshot_download(source, allow_patterns=patterns, cache_dir=cache)
     return os.path.join(root, pattern)
 
 
@@ -152,7 +171,9 @@ def open_source(spec):
             errors.append(f"{r}: {e}")
             if len(roots) > 1:
                 log.warning("model source %s not usable (%s); trying the next one", r, e)
-    raise FileNotFoundError("no usable model source: " + "; ".join(errors) if errors else "no model source given")
+    raise FileNotFoundError(("no usable model source: " + "; ".join(errors) if errors else "no model source given")
+                            + ". Set --models (models= in Python, or $UDMONO_MODELS) to a local pack directory, a "
+                            "Hugging Face Hub repo or a URL; see docs/QUICKSTART.md, 'Models'.")
 
 
 def read_catalog(source):
@@ -201,6 +222,32 @@ def resolve(catalog, name):
                    "see the list of available treebanks (udmono list)"))
 
 
+def _load_encoder(path):
+    """AutoModel.from_pretrained without transformers' progress bar and load report. The report always lists the
+    checkpoint's pre-training head (lm_head.*, unused by an encoder-only model); anything else it would show is
+    logged here. Size mismatches and load errors still raise inside transformers."""
+    from transformers import AutoModel
+    from huggingface_hub import try_to_load_from_cache
+    from transformers.utils import logging as tlog
+    if not os.path.isdir(path) and not isinstance(try_to_load_from_cache(path, "config.json"), str):
+        print(f"udmono: downloading the base encoder {path} into the Hugging Face cache (once; HF_HOME to change)",
+              file=sys.stderr, flush=True)
+    verbosity, bar = tlog.get_verbosity(), tlog.is_progress_bar_enabled()
+    tlog.set_verbosity_error()
+    tlog.disable_progress_bar()
+    try:
+        model, info = AutoModel.from_pretrained(path, output_loading_info=True)
+    finally:
+        tlog.set_verbosity(verbosity)
+        if bar:
+            tlog.enable_progress_bar()
+    odd = {"missing": sorted(info.get("missing_keys") or ()),
+           "unexpected": sorted(k for k in info.get("unexpected_keys") or () if not k.startswith("lm_head."))}
+    if any(odd.values()):
+        log.warning("base encoder %s: %s", path, "; ".join(f"{k} weights {v}" for k, v in odd.items() if v))
+    return model
+
+
 # ---- shared encoder + adapters ---------------------------------------------------------------------------------
 class Store:
     """Loaded treebanks over one shared encoder. get(code) -> Treebank (loaded on first use)."""
@@ -245,7 +292,7 @@ class Store:
             from transformers import AutoModel, AutoTokenizer
             self.enc_cfg = key
             path = self._encoder_path(cfg["encoder"])
-            self.base = AutoModel.from_pretrained(path).to(self.device).eval()
+            self.base = _load_encoder(path).to(self.device).eval()
             self.tokenizer = AutoTokenizer.from_pretrained(path)
         elif key != self.enc_cfg:
             raise ValueError(f"pack needs encoder {key}, but {self.enc_cfg} is loaded; packs with different base "
