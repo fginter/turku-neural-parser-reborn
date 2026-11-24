@@ -64,7 +64,7 @@ representation; its best system used Stanza for tokenization); single-language s
 - Trankit: report both base and large, and say which is the headline. Base is Trankit's default.
 - Stanza: say which package (`default_accurate` vs default).
 - Add a license column for released models: UDPipe models CC BY-NC-SA; HPLT Apache-2.0; Trankit and Stanza:
-  verify model licenses; ours: per treebank license.
+  verify model licenses; ours: Apache-2.0 (with a note on treebank licenses).
 - Speed: report tokens/s on GPU and on CPU (8 threads), same input, with hardware stated.
 
 ## 4. Tasks for Claude Code

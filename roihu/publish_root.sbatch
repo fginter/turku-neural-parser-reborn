@@ -25,7 +25,7 @@ export HF_HOME=$BASE/hf_cache
 echo "=== $(git rev-parse --abbrev-ref HEAD) $(git rev-parse --short HEAD) node=$(hostname) start=$(date '+%F %T') $SRC -> $OUT"
 [ -e $OUT ] && { echo "$OUT exists; remove it or choose another RELEASE"; exit 1; }
 mkdir -p $OUT
-cp -r $SRC/*/ $OUT/ || exit 1
+cp -r $SRC/*/ $OUT/ && cp LICENSE $OUT/ || exit 1
 python -m udmono.packs add-encoder $OUT || exit 1
 python3 tools/model_card.py $OUT --name $NAME --repo $REPO --runs $BASE/runs/xlm-roberta-large --suffix r218 \
   --ud $BASE/data/ud-2.18/prep > $OUT/README.md || exit 1

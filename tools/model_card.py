@@ -1,10 +1,12 @@
 """Model card (README.md) for a pack root to be published as a Hugging Face Hub model repo.
 python3 tools/model_card.py ROOT --name NAME --repo ORG/REPO [--runs RUNS --suffix r218 --ud UD_ROOT] > ROOT/README.md
 
-Per treebank: language, UD treebank, license (from the pack's meta.json, i.e. the treebank README) and train size;
+Per treebank: language, UD treebank, the treebank's license (from the pack's meta.json, i.e. the treebank README) and
+train size;
 with --runs/--ud also the test scores of the release build (raw text in, official CoNLL 2018 script against the
-gold test; the run's <code>_<suffix>_raw/test.raw.conllu). The Hub metadata license is 'other', because every pack
-inherits its own treebank's license. Light CPU; standard library + the vendored scorer."""
+gold test; the run's <code>_<suffix>_raw/test.raw.conllu). The models are Apache-2.0 (owner decision 2026-11-24:
+trained models do not inherit the data license); the card says so, with a disclaimer about the treebank licenses for
+commercial use. Light CPU; standard library + the vendored scorer."""
 import argparse
 import glob
 import json
@@ -48,9 +50,7 @@ ud = sorted({m["ud_version"] for m in metas})
 ex = "fi_tdt" if any(m["code"] == "fi_tdt" for m in metas) else metas[0]["code"]
 
 print(f"""---
-license: other
-license_name: per-treebank
-license_link: LICENSE.md
+license: apache-2.0
 library_name: {pkg}
 base_model: FacebookAI/xlm-roberta-large
 pipeline_tag: token-classification
@@ -99,7 +99,7 @@ and the [UD website](https://universaldependencies.org/) for what each treebank 
 The scores are on the UD {', '.join(ud)} test sets, with raw text in: the model does its own sentence splitting and
 tokenization. Scored with the official CoNLL 2018 evaluation script (F1).
 """)
-hdr = "| Treebank | Language | License | Train sents |"
+hdr = "| Treebank | Language | Treebank license | Train sents |"
 if any(s for _, s in rows):
     hdr += " " + " | ".join(METRICS) + " |"
 print(hdr)
@@ -112,9 +112,11 @@ for m, s in sorted(rows, key=lambda r: r[0]["code"]):
 print(f"""
 ## Licenses
 
-Every pack is trained on one UD treebank and **inherits that treebank's license** (the License column, from the
-treebank's README). Several treebanks are non-commercial (CC BY-NC-*), and some are share-alike; check the license
-of each treebank you use. The base encoder is MIT-licensed.
+The models are released under the Apache License 2.0. Our position is that a trained model does not inherit the
+license of its training data. Each pack is trained on one UD treebank, and the treebanks come under various licenses
+(the Treebank license column, from each treebank's README), some of them non-commercial (CC BY-NC-*). If you use
+the models commercially, establish for yourself that your use is compatible with the license of the treebank the
+model was trained on. The base encoder (`FacebookAI/xlm-roberta-large`) is MIT-licensed.
 
 ## Training
 

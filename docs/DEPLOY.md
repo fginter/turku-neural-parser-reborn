@@ -32,8 +32,9 @@ PY
 
 - The encoder copy in the repo is optional on the Hub (packs name `FacebookAI/xlm-roberta-large`, and without the
   copy it comes from that repo). Keeping it makes the models independent of that repo staying available.
-- Licenses: the card's metadata says `license: other`; each pack inherits its treebank's license
-  (`meta.json`, listed in the card). Some treebanks are non-commercial (CC BY-NC-SA).
+- Licenses: the models are Apache-2.0 (card metadata `license: apache-2.0`; `LICENSE` is copied into the root).
+  The card lists each training treebank's license (`meta.json`) and says that commercial users should establish
+  that their use is compatible with it; some treebanks are non-commercial (CC BY-NC-SA).
 - `upload_large_folder` resumes after an interruption: rerun the same call.
 
 ## 2. Models as a URL mirror (CSC Allas)

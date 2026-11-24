@@ -65,5 +65,8 @@ re-checked from the raw outputs with `tools/audit_eval.py` (`roihu/audit.sbatch`
 | `tests/` | unit tests (no models needed: `test_mst`, `test_conllu`, `test_sources`) and model tests |
 | `roihu/`, `tools/` | Slurm jobs (CSC Roihu) and evaluation tools |
 
-License: Apache-2.0 for the code. Each model pack inherits the license of the treebank it was trained on (listed
-by `udmono list`).
+License: The code and the trained models are released under the Apache License 2.0. Our position is that a trained model
+does not inherit the license of its training data. The UD treebanks themselves come under various licenses, some
+of them non-commercial (CC BY-NC-*); `udmono list` shows each treebank's license. If you use the models
+commercially, establish for yourself that your use is compatible with the license of the treebank the model was
+trained on.

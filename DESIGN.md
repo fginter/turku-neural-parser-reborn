@@ -65,7 +65,7 @@
 
 ## Packaging and API (branch `api`, 2026-11-14)
 - **Packs.** A released model is a per-treebank pack: `parser.safetensors` + `seg.safetensors` (LoRA weights and
-  heads, fp32 as trained, ~170 MB), configs, vocabs and `meta.json` (UD version, license from the treebank README,
+  heads, fp32 as trained, ~170 MB), configs, vocabs and `meta.json` (UD version, the treebank's license from its README,
   train size). The XLM-R-large base (2.2 GB) is downloaded once from the HF Hub. Packs come from a local directory
   or a Hub model repo (`catalog.json` + one folder per treebank), downloaded per treebank on first use.
 - **One encoder, many adapters.** `packs.Store` loads the base once; every (treebank, stage) is a named peft
@@ -194,3 +194,7 @@
   PyPI with its own cuDNN 9.26, whose `libcudnn_engines_runtime_compiled` does not load in that container: every
   GPU forward pass dies in `scaled_dot_product_attention` with `CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED`. CPU works.
   On Roihu use `--system-site-packages` (module torch); `roihu/test_install.sbatch` tests PyPI torch on CPU only.
+- **Model license (owner decision 2026-11-24).** The code and the trained models are Apache-2.0: a trained model does
+  not inherit the license of its training data. `meta.json`/`catalog.json` `license` is the training treebank's
+  license, kept so users can check it; README and the model card say that commercial users should establish that
+  their use is compatible with that treebank's license.
