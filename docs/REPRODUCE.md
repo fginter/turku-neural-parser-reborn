@@ -80,13 +80,11 @@ sbatch roihu/export_packs.sbatch     # the same as a job, + tests/test_packs.py 
 
 See `docs/PACKS.md`.
 
-## 5. Evaluation against Stanza
+## 5. Results table
 
 ```bash
-bash roihu/setup_ud218_stanza.sh             # once: Stanza venv and resources index (login node)
-sbatch roihu/stanza/run.sbatch                # Stanza 1.15, 3 configurations, all release treebanks (one job)
-sbatch roihu/compare_stanza.sbatch            # STANZA_LOG=<its log>: paired bootstrap, tables, speed
+python3 tools/results_table.py        # from the build's logs: docs/RESULTS.md, docs/results.html, docs/results.tsv
 ```
 
-This writes `$BASE/runs/signif/r188_{tb,default_accurate,default}/table.{md,html,tex}` and `r188.speed.md`. The
-method is in `docs/internal/COMPARISON.md`.
+It reads the `RAW test` line each treebank's task printed (raw text in, official CoNLL 2018 scorer) and the train
+sizes from the pack catalog (`--logs`, `--catalog` to point elsewhere).

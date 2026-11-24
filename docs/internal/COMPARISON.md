@@ -30,7 +30,7 @@
   - 🟢 / 🔴 = ours significantly better / worse (p < 0.05), ⚪ = not significant.
   - Across treebanks, a Wilcoxon signed-rank test per metric.
 - **Our models:** one seed per treebank, release recipe (`docs/ARCHITECTURE.md`), checkpoint selected on dev only.
-- Reproduce with `tools/compare_stanza.sh` (`docs/REPRODUCE.md`).
+- Reproduce with `tools/compare_stanza.sh` ("Reproducing" at the end).
 
 ## Release: all 188 treebanks vs Stanza 1.15 (test, raw text)
 
@@ -580,3 +580,16 @@ Setup:
 All 188 release packs load into one `Pipeline` in 1521 s and take 32.91 GB of GPU memory (export job 3161282;
 the gate rerun 3356847: 1544 s, same memory). The 40 stage-1 packs: 149 s, 8.7 GB (`roihu/export_packs.sbatch`).
 Loading is dominated by adding adapters one by one to the shared encoder; services load treebanks on demand.
+
+## Reproducing
+
+After the release build (`docs/REPRODUCE.md`):
+
+```bash
+bash roihu/setup_ud218_stanza.sh             # once: Stanza venv and resources index (login node)
+sbatch roihu/stanza/run.sbatch                # Stanza 1.15, 3 configurations, all release treebanks (one job)
+sbatch roihu/compare_stanza.sbatch            # STANZA_LOG=<its log>: paired bootstrap, tables, speed
+```
+
+This writes `$BASE/runs/signif/r188_{tb,default_accurate,default}/table.{md,html,tex}` and `r188.speed.md`. The
+method is above.
