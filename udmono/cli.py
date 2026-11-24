@@ -4,11 +4,11 @@
   udmono parse -t fi_tdt -f conllu --keep misc,words < in.conllu
   udmono list                                                treebanks available in the model source
   udmono download fi_tdt en_ewt                              fetch packs ahead of time (e.g. before going offline)
-  udmono demo --models ROOT [--share]                        web demo (pip install 'udmono[demo]')
+  udmono demo [--preload fi_tdt en_ewt] [--share]            web demo (pip install 'udmono[demo]')
 
 -t takes a UD treebank code (see udmono list). Models come from --models: a local pack root, a Hugging Face Hub
 repo or an https:// URL of a copy of a root; several separated by commas are tried in order (default
-$UDMONO_MODELS). Input formats:
+$UDMONO_MODELS, else the published models on the Hugging Face Hub). Input formats:
   text       raw text; sentence and token boundaries are predicted (default)
   sentences  one sentence per line; tokens are predicted
   tokenized  one sentence per line, tokens separated by spaces
@@ -94,7 +94,7 @@ def main(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--models", help="pack root: directory, Hub repo id or URL; comma-separated = fallbacks "
-                        "(default: $UDMONO_MODELS)")
+                        "(default: $UDMONO_MODELS, else the published models)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("parse", parents=[common], help="parse text into CoNLL-U")

@@ -1,12 +1,14 @@
 """Web demo: text in, CoNLL-U and dependency trees out (Gradio). One app for every deployment:
 
-  laptop / server     udmono demo --models ROOT [--preload fi_tdt] [--host 0.0.0.0] [--port 7860]
+  laptop / server     udmono demo [--models ROOT] [--preload fi_tdt] [--host 0.0.0.0] [--port 7860]
   Google Colab        udmono demo --share          (Gradio prints a public *.gradio.live link)
   Hugging Face Space  space/app.py calls main() (ZeroGPU: a GPU is attached only while parse() runs)
   Rahti (CSC)         the container in deploy/rahti runs `udmono demo --host 0.0.0.0`
 
 Needs the demo extra: pip install 'udmono[demo]'. ROOT is a pack root (directory, Hub repo id or URL; see
-udmono/packs.py). Treebanks load on first use and share one base encoder, so each extra treebank costs ~0.2 GB.
+udmono/packs.py; default: the published models). Treebanks load on first use and share one base encoder, so each
+extra treebank costs ~0.2 GB. --preload treebanks stay loaded; the others are dropped least recently used first
+when more than --max-loaded are loaded.
 """
 import argparse
 import os
@@ -47,6 +49,8 @@ def build(a):
     if a.preload:
         nlp.load(*a.preload)
     recent = list(nlp.treebanks)  # least recently used first
+    pinned = set(recent)  # --preload: never dropped
+    limit = max(a.max_loaded, len(pinned) + 1)  # room for at least one treebank besides the preloaded ones
     cat = nlp.available
     choices = [(f"{code} · {t['language_name']} ({t['treebank'].rsplit('-', 1)[-1]}, UD {t['ud_version']})", code)
                for code, t in sorted(cat.items(), key=lambda kv: (kv[1]["language_name"], kv[0]))]
@@ -68,8 +72,10 @@ def build(a):
         if code in recent:
             recent.remove(code)
         recent.append(code)
-        while len(recent) > max(1, a.max_loaded):  # bound memory: drop the least recently used treebank
-            nlp.unload(recent.pop(0))
+        while len(recent) > limit:  # bound memory: drop the least recently used treebank that was not preloaded
+            old = next(c for c in recent if c not in pinned)
+            recent.remove(old)
+            nlp.unload(old)
         t1 = time.time()
         if fmt == "text":
             doc = nlp.parse_text(text, treebank=code)
@@ -115,16 +121,18 @@ def build(a):
 def add_args(ap):
     """Demo options; shared by `udmono demo` and `python -m udmono.demo`."""
     ap.add_argument("--models", default=os.environ.get("UDMONO_MODELS"),
-                    help="pack root: directory, Hub repo id or URL (default: $UDMONO_MODELS)")
+                    help="pack root: directory, Hub repo id or URL (default: $UDMONO_MODELS, else the published models)")
     ap.add_argument("--device", help="cpu, cuda or mps (default: cuda if available, else cpu)")
     ap.add_argument("--preload", nargs="*", default=os.environ.get("UDMONO_PRELOAD", "").split(),
-                    help="treebanks to load at startup, e.g. fi_tdt en_ewt (default: $UDMONO_PRELOAD)")
+                    help="treebanks loaded at startup and never dropped, e.g. fi_tdt en_ewt (default: $UDMONO_PRELOAD)")
     ap.add_argument("--host", default=os.environ.get("UDMONO_HOST", "127.0.0.1"),
                     help="0.0.0.0 to serve on the network (containers)")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 7860)))
     ap.add_argument("--max-chars", type=int, default=20000, help="longest accepted input")
     ap.add_argument("--max-loaded", type=int, default=int(os.environ.get("UDMONO_MAX_LOADED", 8)),
-                    help="treebanks kept in memory, least recently used dropped (~0.3 GB each; default 8)")
+                    help="most treebanks kept loaded, preloaded ones included; beyond that the least recently used "
+                         "non-preloaded one is dropped (default 8, $UDMONO_MAX_LOADED). Memory, roughly: 2.5 GB for "
+                         "the shared encoder + 0.2 GB per loaded treebank, + a few hundred MB while parsing")
     ap.add_argument("--share", action="store_true", help="public Gradio link (Colab, quick sharing)")
 
 

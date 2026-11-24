@@ -84,7 +84,9 @@ udmono demo --share                                # temporary public *.gradio.l
 udmono demo --host 0.0.0.0 --port 8080             # serve on the network
 ```
 
-Trees, CoNLL-U and a download button. `--max-loaded N` (default 8) bounds how many treebanks stay in memory.
+Trees, CoNLL-U and a download button. `--preload` treebanks load at startup and are never dropped; others load
+on first use. `--max-loaded N` (default 8, preloaded ones included) bounds how many stay loaded: beyond that the
+least recently used non-preloaded treebank is dropped. Memory: ~2.5 GB + ~0.2 GB per loaded treebank.
 
 ## 5. Google Colab
 
