@@ -77,7 +77,9 @@ Use the `--ud-dir` the model was trained on. It supplies the code, language, lic
 
 ## Sources: Hub, URL, local
 
-`--models` / `models=` / `$UDMONO_MODELS` names a root of one of three kinds (`udmono/packs.py`, "sources"):
+`--models` / `models=` / `$UDMONO_MODELS` names a root of one of three kinds (`udmono/packs.py`, "sources"). With
+none of them set, the default is `DEFAULT_MODELS` in `packs.py`, the Hub repo `TurkuNLP/udmono-models` (not created
+yet). Packs are fetched per treebank on first use and cached; nothing has to be set up beforehand:
 
 | Root | Example | How files are obtained |
 |---|---|---|
@@ -117,4 +119,4 @@ s3cmd sync --acl-public $ROOT/ s3://udmono/ud218-v1/
   --repo … --runs … --ud …`. The card lists each treebank's license and test scores, and states that every pack needs
   `FacebookAI/xlm-roberta-large`. Upload: `docs/DEPLOY.md`.
 - Versioning: one repo revision (tag) per release, e.g. `ud2.18-v1`. `meta.json` records the UD version.
-- Default source: `DEFAULT_MODELS` in `packs.py` (`TurkuNLP/udmono-models`, not created yet); override with `$UDMONO_MODELS`.
+- It is the default source (`DEFAULT_MODELS` in `packs.py`; not created yet); override with `--models` or `$UDMONO_MODELS`.
