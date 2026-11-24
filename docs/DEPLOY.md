@@ -69,9 +69,13 @@ python -m twine upload --repository testpypi dist/*   # try first: pip install -
 python -m twine upload dist/*
 ```
 
-- Version: `udmono/__init__.py` (`__version__`). Tag the commit (`git tag v0.1.0`).
+- Version: `udmono/__init__.py` (`__version__`). Tag the commit (`git tag -a v<version>`) and push the tag.
+  First release: `0.1.0a1` (2026-11-24). Pre-releases (`a`, `b`, `rc`) install only with `pip install --pre` or an
+  exact pin. A version number can never be reused on PyPI, even after deleting it: retire old alphas by yanking.
+- Build from the tag (`git archive v<version> | tar -x -C <dir>`, then `python -m build` there) so untracked files
+  stay out of the sdist.
 - `roihu/test_install.sbatch` builds the wheel and installs it in a clean venv: run it before uploading.
-- The PyPI name must be free: check https://pypi.org/project/udmono/ before the first upload.
+- Upload from a machine you keep your PyPI API token on (username `__token__`).
 
 ## 4. Web demo as a Hugging Face Space
 
@@ -85,8 +89,7 @@ cp <checkout>/space/{app.py,requirements.txt,README.md} . && git add . && git co
   `UDMONO_PRELOAD` (e.g. `en_ewt fi_tdt`).
 - Hardware: **ZeroGPU** (a GPU attached per request; needs a PRO or organization account) or **CPU basic** (free,
   16 GB RAM: fine for a few treebanks, ~1–3 s per paragraph).
-- `requirements.txt` installs the package from GitHub (the repository must be public); after the PyPI release, pin
-  `udmono[demo]==<version>` instead.
+- `requirements.txt` pins the PyPI release (`udmono[demo]==<version>`); bump it with each release.
 
 ## 5. Web demo on Rahti (CSC)
 

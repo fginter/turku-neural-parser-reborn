@@ -3,20 +3,21 @@
 Raw text → CoNLL-U for Universal Dependencies treebanks: sentence splitting, tokenization, multiword-token
 expansion, UPOS/XPOS/FEATS, lemmas and dependency trees. Models for all 188 UD 2.18 treebanks that have training
 data. One XLM-R-large encoder shared by all treebanks; each treebank adds a small LoRA adapter pack (~180 MB).
-Successor to the Turku Neural Parser. *(`udmono` is a working name.)*
+Successor to the Turku Neural Parser.
 
 ```bash
-pip install git+https://github.com/fginter/turku-neural-parser-reborn
-echo "Tämä on testi. Toinen lause." | udmono parse --models <model root> -t fi_tdt
+pip install --pre udmono            # alpha releases need --pre
+echo "Tämä on testi. Toinen lause." | udmono parse -t fi_tdt
 ```
 
 ```python
 from udmono import Pipeline
-nlp = Pipeline("en_ewt", models="<model root>")
+nlp = Pipeline("en_ewt")
 print(nlp("The parser was developed in Turku. It parses raw text.").conllu)
 ```
 
-All the ways to run it (CLI, Python, web demo, Colab, container, Space): **[docs/QUICKSTART.md](docs/QUICKSTART.md)**.
+Models download automatically on first use and are cached in `~/.cache/udmono`. All the ways to run it (CLI,
+Python, web demo, Colab, container, Space): **[docs/QUICKSTART.md](docs/QUICKSTART.md)**.
 
 ## Results
 

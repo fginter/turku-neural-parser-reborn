@@ -1,4 +1,3 @@
 # Hugging Face Space: the package with the demo extra, and ZeroGPU support.
-# Until the package is on PyPI, install it from the repository at a release tag (the repository must be public):
-udmono[demo] @ git+https://github.com/fginter/turku-neural-parser-reborn@main
+udmono[demo]==0.1.0a1
 spaces

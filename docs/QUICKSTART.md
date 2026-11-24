@@ -16,19 +16,17 @@ cached, so you need not set anything:
 - To use other models, set `--models` (or `models=` in Python, or `$UDMONO_MODELS`) to a local directory, a Hub
   repo or a URL; several, comma-separated, are tried in order (`docs/PACKS.md`, "Sources").
 
-**Until the models are published** (the default repo does not exist yet), you do have to set the source:
-- on Roihu (CSC): `export UDMONO_MODELS=/scratch/project_2000539/filip/tnpp-reborn/packs/r218` (all 188 treebanks);
-- elsewhere: copy a few treebank directories from there into a directory of your own and set `UDMONO_MODELS` to it.
-  The encoder still comes from the Hub on first use.
-
-The examples below set it once with `export UDMONO_MODELS=...`; once the models are published, leave it unset.
+**Upload in progress:** the Hub repo holds `fi_tdt`, `en_ewt` and `fr_gsd` so far; the other UD 2.18 treebanks
+follow. Until then, on Roihu (CSC) all 188 are in a local directory:
+`export UDMONO_MODELS=/scratch/project_2000539/filip/tnpp-reborn/packs/r218`.
 
 ## 1. Install
 
 ```bash
-pip install git+https://github.com/fginter/turku-neural-parser-reborn      # or: pip install -e <checkout>
+pip install --pre udmono                     # alpha releases need --pre (or pin: udmono==0.1.0a1)
 # Linux without a GPU: first  pip install torch --index-url https://download.pytorch.org/whl/cpu  (skips ~3 GB of CUDA)
-# web demo too:  pip install 'udmono[demo] @ git+https://github.com/fginter/turku-neural-parser-reborn'
+# web demo too:  pip install --pre 'udmono[demo]'
+# latest development version: pip install git+https://github.com/fginter/turku-neural-parser-reborn  (or pip install -e <checkout>)
 ```
 
 Python ≥ 3.10. A GPU helps (2–5k tokens/s on a GH200) but is not needed (8 CPU threads: 130–220 tokens/s).
@@ -41,7 +39,6 @@ does not load inside the module's container, and every GPU parse fails with `CUD
 ## 2. Command line
 
 ```bash
-export UDMONO_MODELS=/scratch/project_2000539/filip/tnpp-reborn/packs/r218
 echo "Tämä on testi. Toinen lause." | udmono parse -t fi_tdt            # stdin -> stdout
 udmono parse -t en_ewt input.txt -o output.conllu -v                    # -v: counts and speed to stderr
 udmono parse -t en_ewt -f sentences lines.txt                           # one sentence per line
@@ -81,7 +78,7 @@ load on first use.
 ## 4. Web demo
 
 ```bash
-pip install 'udmono[demo] @ git+https://github.com/fginter/turku-neural-parser-reborn'
+pip install --pre 'udmono[demo]'
 udmono demo --preload fi_tdt                       # http://localhost:7860
 udmono demo --share                                # temporary public *.gradio.live link
 udmono demo --host 0.0.0.0 --port 8080             # serve on the network
@@ -100,8 +97,9 @@ demo with a public link.
 
 ```bash
 docker build -f deploy/rahti/Dockerfile -t udmono-demo .
-docker run --rm -p 7860:7860 -v udmono-cache:/cache -e UDMONO_MODELS=<root> udmono-demo     # the web demo, CPU
-docker run --rm -i -v udmono-cache:/cache -e UDMONO_MODELS=<root> udmono-demo udmono parse -t fi_tdt < in.txt
+docker run --rm -p 7860:7860 -v udmono-cache:/cache udmono-demo                            # the web demo, CPU
+docker run --rm -i -v udmono-cache:/cache udmono-demo udmono parse -t fi_tdt < in.txt
+# other models: add  -e UDMONO_MODELS=<root>
 ```
 
 The image holds no models; they are cached in the `/cache` volume. Rahti deployment: `deploy/rahti/README.md`.

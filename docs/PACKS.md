@@ -85,12 +85,12 @@ yet). Packs are fetched per treebank on first use and cached; nothing has to be 
 |---|---|---|
 | local directory | `packs/ud218` | read in place; `catalog.json` optional |
 | Hugging Face Hub model repo | `TurkuNLP/udmono-models[@ud2.18-v1]` | `huggingface_hub`, cache `$UDMONO_CACHE/hub` |
-| URL of a static copy of a root | `https://a3s.fi/udmono/ud218-v1` | plain HTTPS (stdlib), cache `$UDMONO_CACHE/url` |
+| URL of a static copy of a root | `https://a3s.fi/udmono-models/ud2.18-v1` | plain HTTPS (stdlib), cache `$UDMONO_CACHE/url` |
 
 - **Cache:** `$UDMONO_CACHE`, default `~/.cache/udmono` (or `$XDG_CACHE_HOME/udmono`). Each download prints its
   source and destination to stderr. The base encoder from the Hub stays in the Hugging Face cache (`$HF_HOME`).
 - **Fallback:** several roots separated by commas are tried in order, e.g.
-  `UDMONO_MODELS=TurkuNLP/udmono-models,https://a3s.fi/udmono/ud218-v1`. The first root whose catalog can be read is
+  `UDMONO_MODELS=TurkuNLP/udmono-models,https://a3s.fi/udmono-models/ud2.18-v1`. The first root whose catalog can be read is
   used for the whole session.
 - **URL roots need `catalog.json` written with `--checksums`.** It lists every file of every pack with its size and
   sha256, because a static server has no directory listing. Downloads are verified, written to a temporary name and
