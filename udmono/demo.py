@@ -42,6 +42,8 @@ FORMATS = {"Raw text": "text", "One sentence per line": "sentences", "Tokenized 
 
 
 def build(a):
+    """The Gradio app for parsed options `a` (add_args): treebank and input-format pickers, input box, Parse and
+    Example buttons, trees / CoNLL-U tabs and a download. One shared Pipeline; requests run one at a time."""
     import gradio as gr  # imported here: `udmono --help` and the other commands must not need gradio
     from .api import Pipeline
     gpu = _gpu_decorator()
@@ -57,10 +59,12 @@ def build(a):
     first = a.preload[0] if a.preload else ("en_ewt" if "en_ewt" in cat else choices[0][1])
 
     def example(code):
+        """Example sentence in the treebank's language ('' if there is none)."""
         return EXAMPLES.get(cat[code]["language"], "")
 
     @gpu
     def parse(text, code, fmt_label):
+        """One request: (re)load the treebank, bound memory, parse -> (trees HTML, CoNLL-U, status line, file)."""
         fmt = FORMATS[fmt_label]
         if not text.strip():
             return "", "", "Enter some text.", None
@@ -137,10 +141,12 @@ def add_args(ap):
 
 
 def run(a):
+    """Build and serve the demo (blocks until stopped)."""
     build(a).launch(server_name=a.host, server_port=a.port, share=a.share)
 
 
 def main(argv=None):
+    """python -m udmono.demo (also used by space/app.py)."""
     ap = argparse.ArgumentParser(prog="udmono demo", description="UD parser web demo")
     add_args(ap)
     run(ap.parse_args(argv))

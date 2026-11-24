@@ -28,9 +28,9 @@ def char_feats(doc, s0, s1, a, b):
     for c in range(a, b):
         k = doc.char_sub[c]
         sa, sb = doc.spans[k]
-        sub.append(min(max(k - s0, 0), s1 - s0 - 1))
+        sub.append(min(max(k - s0, 0), s1 - s0 - 1))  # whitespace chars belong to a neighbouring subword; clamp
         cid.append(ord(doc.text[c]) % N_CHAR_BUCKETS)
-        if not sa <= c < sb:
+        if not sa <= c < sb:  # c is not inside its subword's span: whitespace
             pos.append(POS_OUT)
         elif sb - sa == 1:
             pos.append(POS_ALONE)
@@ -40,6 +40,7 @@ def char_feats(doc, s0, s1, a, b):
 
 
 def prepare(doc):
+    """Attach the per-char whitespace features (ws_before, ws_after) that char_feats reads; returns doc."""
     doc.ws_before, doc.ws_after = ws_types(doc.text)
     return doc
 
@@ -112,6 +113,7 @@ def augment(text, lab, rng, p=0.1, drop_punct=True):
 def sample(text, lab, tok, n_sub, chars_per_sub, rng, p_aug=0.1, edge=2, drop_punct=True):
     """A random training window: slice the stream, augment, tokenize, cut to n_sub subwords.
     Returns (ids, feats, labels) with label -100 on chars of the first/last `edge` subwords (cut tokens)."""
+    # slice enough characters for n_sub subwords (+30%: subword density varies), from a random start
     L = int(1.3 * n_sub * chars_per_sub) + 16
     st = rng.randrange(max(1, len(text) - L))
     t, l = augment(text[st:st + L], lab[st:st + L], rng, p_aug, drop_punct)
@@ -122,6 +124,8 @@ def sample(text, lab, tok, n_sub, chars_per_sub, rng, p_aug=0.1, edge=2, drop_pu
     ids, a, b = doc.window(0, s1)
     feats = char_feats(doc, 0, s1, a, b)
     y = list(l[a:b])
+    # the slice may cut a token at either end: no loss on the first/last `edge` subwords unless the slice is at the
+    # very start/end of the stream
     lo = doc.spans[min(edge, s1 - 1)][0] if st > 0 else a
     hi = doc.spans[max(s1 - edge, 0)][0] if s1 < len(doc.ids) or st + L < len(text) else b
     for c in range(a, b):
@@ -162,7 +166,7 @@ def decode(text, lab, max_tokens=300):
                     cur = []
                 continue
             start = i
-        if lab[i] != O or i == n - 1:
+        if lab[i] != O or i == n - 1:  # token ends here (T or S, or end of text): trim trailing whitespace
             e = i + 1
             while e > start and text[e - 1].isspace():
                 e -= 1
@@ -188,7 +192,7 @@ def to_conllu(text, sents, doc_id=None):
             comments.insert(0, f"# newdoc id = {doc_id}")
         toks = []
         for i, (a, b) in enumerate(sp):
-            no_space = b < len(text) and not text[b].isspace()
+            no_space = b < len(text) and not text[b].isspace()  # next char is not whitespace: SpaceAfter=No
             cols = [str(i + 1), _clean(text[a:b]), "_", "_", "_", "_", "0" if i == 0 else "1",
                     "root" if i == 0 else "dep", "_", "SpaceAfter=No" if no_space else "_"]
             toks.append(Token(cols[1], cols[9], [Word(cols)]))
@@ -198,13 +202,18 @@ def to_conllu(text, sents, doc_id=None):
 
 # ---- model -----------------------------------------------------------------------------------------------------
 def build_model(cfg, load_pretrained=True, encoder=None):
-    """encoder: an existing (peft-wrapped) encoder to share instead of building one (see packs.Store)."""
+    """The segmenter model (an nn.Module defined here so that torch is imported only when needed).
+    cfg: the run config (encoder, lora_r, seg_dim, dropout); load_pretrained=False builds the encoder from its config
+    only. encoder: an existing (peft-wrapped) encoder to share instead of building one (see packs.Store)."""
     import torch
     import torch.nn as nn
     from transformers import AutoConfig, AutoModel
     from .model import ScalarMix
 
     class SegModel(nn.Module):
+        """Encoder (LoRA) + layer mix -> subword vectors projected to h; per char: its subword's vector + char,
+        position and whitespace embeddings -> two residual 1-D convolutions (width 5) -> O/T/S logits."""
+
         def __init__(self):
             super().__init__()
             ecfg = encoder.config if encoder is not None else AutoConfig.from_pretrained(cfg["encoder"])
@@ -232,6 +241,7 @@ def build_model(cfg, load_pretrained=True, encoder=None):
 
         @property
         def device(self):
+            """Device of the model's own layers."""
             return self.out.weight.device
 
         def forward(self, batch, prefix, suffix, pad_id):
@@ -246,13 +256,15 @@ def build_model(cfg, load_pretrained=True, encoder=None):
             C = max(len(f[0]) for _, f in batch)
             P = len(prefix)
 
-            def pad(j, v=0):
+            def pad(j, v=0):  # feature j of every window, padded to C chars -> (B, C) tensor
                 return torch.tensor([f[j] + [v] * (C - len(f[j])) for _, f in batch], device=dev)
+            # each char picks its subword's vector (shifted by the prefix specials) and adds its own features
             sub = pad(0) + P
             x = sv[torch.arange(len(batch), device=dev).unsqueeze(1), sub]
             x = x + (self.char_emb(pad(1)) + self.pos_emb(pad(2)) + self.wsb_emb(pad(3))
                      + self.wsa_emb(pad(4))).to(x.dtype)
             cmask = torch.tensor([[1] * len(f[0]) + [0] * (C - len(f[0])) for _, f in batch], device=dev).bool()
+            # (B, C, h) -> (B, h, C) for Conv1d; two residual conv blocks look at +-2 chars each (+-4 together)
             x = self.drop(x).transpose(1, 2)
             x = x + nn.functional.gelu(self.conv1(x))
             x = self.drop(x)
@@ -263,7 +275,9 @@ def build_model(cfg, load_pretrained=True, encoder=None):
 
 
 def predict_doc(model, doc, prefix, suffix, pad_id, n_sub=510, stride=384, batch_size=16):
-    """Per-char labels for a whole RawDoc (prepared), each char from the window where it is most central."""
+    """Per-char labels (bytearray of O/T/S) for a whole RawDoc (prepared), each char from the window where it is most
+    central. Windows of n_sub subwords every stride subwords (RawDoc.predict_windows), batch_size windows at a time.
+    prefix/suffix/pad_id: the tokenizer's special tokens (data.Aligner)."""
     import torch
     from .precision import autocast
     lab = bytearray(len(doc.text))
@@ -280,7 +294,7 @@ def predict_doc(model, doc, prefix, suffix, pad_id, n_sub=510, stride=384, batch
             chunk = wins[k:k + batch_size]
             logits, _ = model([(w[0], w[1]) for w in chunk], prefix, suffix, pad_id)
             pred = logits.argmax(-1).tolist()
-            for (_, _, a, oa, ob), pr in zip(chunk, pred):
+            for (_, _, a, oa, ob), pr in zip(chunk, pred):  # keep only the window's own chars [oa, ob)
                 for c in range(oa, ob):
                     lab[c] = pr[c - a]
     return lab

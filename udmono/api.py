@@ -35,6 +35,7 @@ class Document(list):
 
     @property
     def conllu(self):
+        """The document as one CoNLL-U string."""
         return Pipeline.to_string(self)
 
     def __str__(self):
@@ -42,7 +43,14 @@ class Document(list):
 
 
 class Pipeline:
+    """Raw text / sentences / tokens / CoNLL-U -> parsed Document, for one or more treebanks (see the module
+    docstring). Two modes: packs (the normal one; a packs.Store with one shared encoder) or training run directories
+    (parser=, seg=; development only)."""
+
     def __init__(self, treebanks=None, *, models=None, parser=None, seg=None, device=None, batch_size=64):
+        """treebanks: a code or list of codes to load now; models: model source spec (packs mode); parser/seg: run
+        directories (development mode, instead of treebanks); device: default cuda if available; batch_size: parser
+        sentences per batch."""
         self.parser_dir, self.seg_dir, self.batch_size = parser, seg, batch_size
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self._parser = self._seg = None
@@ -86,18 +94,21 @@ class Pipeline:
         return dict(self._store.catalog["treebanks"]) if self._store else {}
 
     def _use(self, treebank):
+        """Make `treebank` the active one (loading it if needed); None keeps the current one."""
         if treebank is not None:
             if self._store is None:
                 raise ValueError("treebank= needs packs (this Pipeline uses run directories)")
             self._active = self._store.get(treebank).code
 
     def _tb(self):
+        """The active Treebank."""
         if self._active is None:
             raise ValueError("no treebank loaded: Pipeline('fi_tdt') or .load('fi_tdt')")
         return self._store.get(self._active)
 
     # ---- models (run directories are loaded on first use) --------------------------------------------------------
     def parser(self):
+        """(UDModel, Aligner) of the active treebank, its parser adapter active."""
         if self._store is not None:
             return self._tb().stage("parse")
         if self._parser is None:
@@ -106,6 +117,7 @@ class Pipeline:
         return self._parser
 
     def segmenter(self):
+        """(segmenter model, Aligner) of the active treebank, its segmenter adapter active."""
         if self._store is not None:
             return self._tb().stage("seg")
         if self.seg_dir is None:
@@ -116,6 +128,7 @@ class Pipeline:
         return self._seg
 
     def _predict(self, sents, keep_words=False):
+        """Run the parser on token-level Sentences (with the inference guards; bf16 autocast where supported)."""
         model, aligner = self.parser()
         model.eval()
         dev = model.device
@@ -123,16 +136,19 @@ class Pipeline:
             return model.predict_sentences(sents, aligner, self.batch_size, keep_words=keep_words)
 
     def _labels(self, text):
+        """Segmenter: per-char O/T/S labels for raw text."""
         from .seg_train import segment_labels
         model, aligner = self.segmenter()
         return segment_labels(model, aligner, text)
 
     # ---- entry points ----
     def __call__(self, text, treebank=None, comment_lines=False):
+        """Same as parse_text."""
         return self.parse_text(text, comment_lines, treebank=treebank)
 
     def parse_text(self, text, comment_lines=False, treebank=None):
-        """Raw text. comment_lines: lines starting with '# ' are metadata for the next sentence, not text."""
+        """Raw text -> Document. comment_lines: lines starting with '# ' are metadata for the next sentence, not text.
+        A blank line before a sentence marks a new paragraph (# newpar), if the text has blank lines at all."""
         self._use(treebank)
         from .segment import decode, to_conllu
         sents, newpars = [], []
@@ -146,7 +162,9 @@ class Pipeline:
                 continue
             new = to_conllu(block, spans)
             for k, (s, sp) in enumerate(zip(new, spans)):
+                # the block's comments go to its first sentence; to_conllu's sent_id is dropped (finalize numbers them)
                 s.comments = (list(comments) if k == 0 else []) + [c for c in s.comments if c.startswith("# text = ")]
+                # new paragraph: the first sentence, or a blank line in the whitespace just before this sentence
                 before = block[:sp[0][0]].replace("\r\n", "\n")
                 newpars.append(any_par and (not sents and k == 0 or "\n\n" in before[len(before.rstrip()):]))
                 sents.append(s)
@@ -158,13 +176,14 @@ class Pipeline:
         from .segment import decode, to_conllu
         from .rawtext import S, T
         lines = list(lines)
+        # segment all lines in one call (fewer, fuller windows), then cut the labels back per line
         joined = "\n".join(lines)
         lab = self._labels(joined) if joined.strip() else bytearray(len(joined))
         sents, flags, pos = [], [], 0
         for i, line in enumerate(lines):
             seg = bytearray(lab[pos:pos + len(line)])
             pos += len(line) + 1
-            seg = bytearray(T if x == S else x for x in seg)
+            seg = bytearray(T if x == S else x for x in seg)  # sentence ends inside a line become token ends
             end = len(line.rstrip())
             if end:
                 seg[end - 1] = T  # a line always ends a token
@@ -207,7 +226,8 @@ class Pipeline:
         return Document(pred)
 
     def parse_lines(self, text, fmt, comment_lines=True, treebank=None):
-        """Line formats ('sentences', 'tokenized') from a string, with '# ' comment lines and blank-line paragraphs."""
+        """Line formats ('sentences', 'tokenized') from a string, with '# ' comment lines and blank-line paragraphs.
+        Used by the CLI and the demo."""
         rows = formats.read_lines(text, comment_lines)
         lines, meta, pars = [r[2] for r in rows], [r[0] for r in rows], [r[1] for r in rows]
         if fmt == "tokenized":
@@ -215,10 +235,12 @@ class Pipeline:
         return self.parse_sentences(lines, meta, pars, treebank=treebank)
 
     def _finish(self, sents, newpars=None):
+        """Parse, then add sent_id / text / newpar comments (formats.finalize)."""
         return Document(formats.finalize(self._predict(sents), newpars))
 
     @staticmethod
     def to_string(sents):
+        """Sentences -> CoNLL-U string."""
         f = io.StringIO()
         write_conllu(sents, f)
         return f.getvalue()

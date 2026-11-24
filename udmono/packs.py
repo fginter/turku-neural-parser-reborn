@@ -33,11 +33,13 @@ FILES = {"parse": ("parser.safetensors", "parser_config.json"), "seg": ("seg.saf
 
 
 def _load_json(path):
+    """Read a UTF-8 JSON file."""
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 
 def _save_json(obj, path):
+    """UTF-8 JSON, non-ASCII kept, trailing newline."""
     with open(path, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=1)
         f.write("\n")
@@ -63,6 +65,7 @@ ENCODER_DIR = "encoder"  # optional copy of the base encoder inside a root (pyth
 
 
 def is_url(source):
+    """True for an http(s):// source (a static copy of a root)."""
     return source.startswith(("http://", "https://"))
 
 
@@ -73,6 +76,7 @@ def hub_ref(source):
 
 
 def _announce(what, source, dest, nbytes=None):
+    """One stderr line per download: what, from where, to where (and its size when known)."""
     size = f" ({nbytes / 1e6:.0f} MB)" if nbytes else ""
     print(f"udmono: downloading {what}{size} from {source} to {dest} (set UDMONO_CACHE to change)", file=sys.stderr,
           flush=True)
@@ -95,7 +99,7 @@ def _download(url, dest, sha256=None):
     tmp = f"{dest}.part{os.getpid()}"
     h = hashlib.sha256()
     try:
-        with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:
+        with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:  # 1 MB blocks, hashed on the way
             while True:
                 b = r.read(1 << 20)
                 if not b:
@@ -135,14 +139,17 @@ def _fetch_url(root, rel, catalog=None):
     for name, info in files.items():
         try:
             _download(f"{base}/{rel}/{name}", os.path.join(cache, rel, name), (info or {}).get("sha256"))
-        except urllib.error.HTTPError as e:
+        except urllib.error.HTTPError as e:  # 404 is fine only for an optional file not listed in the catalog
             if e.code != 404 or name == "meta.json" or info is not None:
                 raise
     return os.path.join(cache, rel)
 
 
 def fetch(source, pattern, catalog=None):
-    """Local path of `pattern` (a file or a pack directory) under source, downloading it if needed."""
+    """Local path of `pattern` (a file or a pack directory) under source, downloading it if needed. Local roots are
+    read in place; URL roots are mirrored file by file (_fetch_url); Hub roots via snapshot_download into
+    $UDMONO_CACHE/hub, restricted to the pattern (a first call with local_files_only only checks whether the pack is
+    already cached, to announce a real download)."""
     if os.path.isdir(source):
         return os.path.join(source, pattern)
     if is_url(source):
@@ -159,6 +166,7 @@ def fetch(source, pattern, catalog=None):
 
 
 def _read_one(source):
+    """Catalog of one root; raises if it is not usable (open_source then tries the next root)."""
     if os.path.isdir(source):
         cat = build_catalog(source)
         if not cat["treebanks"]:
@@ -210,6 +218,7 @@ def build_catalog(root, checksums=False):
 
 
 def _file_list(d):
+    """{file name: {"bytes", "sha256"}} for the files directly in d (for catalog.json "files")."""
     out = {}
     for name in sorted(os.listdir(d)):
         p = os.path.join(d, name)
@@ -223,6 +232,7 @@ def _file_list(d):
 
 
 def resolve(catalog, name):
+    """The treebank code if the catalog has it; else KeyError suggesting the same language's treebanks."""
     if name in catalog["treebanks"]:
         return name
     lang = name.split("_")[0]
@@ -241,6 +251,7 @@ def _load_encoder(path):
     if not os.path.isdir(path) and not isinstance(try_to_load_from_cache(path, "config.json"), str):
         print(f"udmono: downloading the base encoder {path} into the Hugging Face cache (once; HF_HOME to change)",
               file=sys.stderr, flush=True)
+    # silence transformers for this one call, and restore its settings afterwards (they are global)
     verbosity, bar = tlog.get_verbosity(), tlog.is_progress_bar_enabled()
     tlog.set_verbosity_error()
     tlog.disable_progress_bar()
@@ -259,9 +270,14 @@ def _load_encoder(path):
 
 # ---- shared encoder + adapters ---------------------------------------------------------------------------------
 class Store:
-    """Loaded treebanks over one shared encoder. get(code) -> Treebank (loaded on first use)."""
+    """Loaded treebanks over one shared encoder. get(code) -> Treebank (loaded on first use).
+
+    self.base is the plain encoder; self.encoder the same model wrapped by peft once the first adapter is added (one
+    adapter per treebank and stage, named '<code>__parse' / '<code>__seg'); only one adapter is active at a time
+    (activate). All packs must share the base model and LoRA rank."""
 
     def __init__(self, source=None, device="cpu"):
+        """source: model source spec (see "sources" above; default DEFAULT_MODELS); the catalog is read here."""
         self.source, self.catalog = open_source(source or DEFAULT_MODELS)
         self.device = device
         self.encoder = self.tokenizer = self.enc_cfg = None
@@ -273,6 +289,7 @@ class Store:
         return resolve(self.catalog, name)
 
     def get(self, name):
+        """The loaded Treebank for a code, fetching and loading the pack on first use."""
         code = self.resolve(name)
         if code not in self.loaded:
             self.loaded[code] = Treebank(self, code, fetch(self.source, code, self.catalog))
@@ -335,6 +352,9 @@ class Store:
             self.targets = set(self.targets)
         else:  # explicit names: 'all-linear' would be re-resolved on a model that already has LoRA wrappers
             self.encoder.add_adapter(name, lora(self.targets))
+        # training saved the LoRA weights of a peft model with one adapter named 'default', under 'encoder.':
+        # strip the prefix and rename the adapter, then load into the shared model (strict=False: the base weights
+        # and the other adapters are not in sd; only this adapter's keys must all be present)
         sd = {k[len("encoder."):].replace(".default.", f".{name}."): v for k, v in state.items()
               if k.startswith("encoder.")}
         missing, unexpected = self.encoder.load_state_dict(sd, strict=False)
@@ -344,6 +364,7 @@ class Store:
         self.active = None
 
     def activate(self, name):
+        """Make adapter `name` the active one (peft set_adapter; a no-op if it already is)."""
         if self.active != name:
             self.encoder.set_adapter(name)
             self.active = name
@@ -353,6 +374,9 @@ class Treebank:
     """One treebank's parser and segmenter heads; their LoRA weights are adapters '<code>__parse'/'<code>__seg'."""
 
     def __init__(self, store, code, path):
+        """Load the pack at path (a local directory): for each stage present, its LoRA weights become an adapter on
+        the store's encoder and its heads a model (UDModel / SegModel) sharing that encoder. self.models[stage] =
+        (model, aligner, adapter name)."""
         from safetensors.torch import load_file
         from .data import Aligner, Vocabs
         from .model import UDModel
@@ -376,6 +400,7 @@ class Treebank:
                 model = build_model(cfg, encoder=store.encoder)
                 model.cfg = cfg
                 aligner = Aligner(store.tokenizer)
+            # the rest of the state is the heads (everything not under encoder.)
             heads = {k: v for k, v in state.items() if not k.startswith("encoder.")}
             missing, unexpected = model.load_state_dict(heads, strict=False)
             bad = [k for k in missing if not k.startswith("encoder.")]
@@ -393,6 +418,7 @@ class Treebank:
 
 # ---- export ------------------------------------------------------------------------------------------------------
 def _readme_field(ud_dir, field):
+    """Value of a "Field: value" line in a UD treebank's README (e.g. License), or None."""
     for f in ("README.md", "README.txt", "README"):
         p = os.path.join(ud_dir, f)
         if os.path.exists(p):
@@ -412,8 +438,8 @@ def export(parser_dir, seg_dir, ud_dir, ud_version, out_root):
     assert len(train) == 1, f"{ud_dir}: need exactly one *-ud-train.conllu"
     code = os.path.basename(train[0])[:-len("-ud-train.conllu")]
     name = os.path.basename(os.path.normpath(ud_dir))
-    lang_name, tb = name[len("UD_"):].rsplit("-", 1)
-    n_train = sum(1 for line in open(train[0], encoding="utf-8") if line.startswith("1\t"))
+    lang_name, tb = name[len("UD_"):].rsplit("-", 1)  # UD_Finnish-TDT -> Finnish, TDT
+    n_train = sum(1 for line in open(train[0], encoding="utf-8") if line.startswith("1\t"))  # sentences
     out = os.path.join(out_root, code)
     os.makedirs(out, exist_ok=True)
     meta = {"format": PACK_FORMAT, "code": code, "language": code.split("_")[0],
@@ -437,6 +463,7 @@ def export(parser_dir, seg_dir, ud_dir, ud_version, out_root):
 
 
 def main(argv=None):
+    """python -m udmono.packs {export, catalog, add-encoder}: see the module docstring."""
     ap = argparse.ArgumentParser(prog="python -m udmono.packs")
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("export", help="training run dirs -> pack")

@@ -10,10 +10,12 @@ import torch
 
 
 def bf16_ok(device):
+    """True on a CUDA device with native bf16 (compute capability >= 8)."""
     dev = torch.device(device)
     return dev.type == "cuda" and torch.cuda.get_device_capability(dev)[0] >= 8
 
 
 def autocast(device):
+    """Context manager: bf16 autocast where bf16_ok, else a disabled autocast (fp32)."""
     dev = torch.device(device)
     return torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=bf16_ok(dev))

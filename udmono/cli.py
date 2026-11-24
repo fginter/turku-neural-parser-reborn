@@ -22,6 +22,7 @@ from .formats import FORMATS, KEEP
 
 
 def _parse(a, ap):
+    """udmono parse: packs (-t CODE) or, for development, run directories (--parser/--seg)."""
     from .api import Pipeline
     from .pipeline import read_text, run
     keep = [k for k in a.keep.split(",") if k]
@@ -45,6 +46,7 @@ def _parse(a, ap):
 
 
 def _list(a, ap):
+    """udmono list: the source's catalog as a tab-separated table."""
     from .packs import open_source
     cat = open_source(a.models or _default_models())[1]
     print("code\tlanguage\tUD\ttreebank_license\ttrain_sentences")
@@ -53,7 +55,8 @@ def _list(a, ap):
 
 
 def _download(a, ap):
-    """Packs and the base encoder they need, so that parsing afterwards works offline."""
+    """udmono download: packs and the base encoder they need, so that parsing afterwards works offline. Prints one
+    "<name>\t<local path>" line per download."""
     import json
     import os
     from .packs import ENCODER_DIR, fetch, open_source, resolve
@@ -77,6 +80,7 @@ def _download(a, ap):
 
 
 def _demo(a, ap):
+    """udmono demo: a clear message instead of an ImportError when gradio is missing."""
     import importlib.util
     if importlib.util.find_spec("gradio") is None:
         ap.exit(1, "udmono: error: the demo needs gradio: pip install 'udmono[demo]'\n")
@@ -85,11 +89,13 @@ def _demo(a, ap):
 
 
 def _default_models():
+    """packs.DEFAULT_MODELS, imported only when needed."""
     from .packs import DEFAULT_MODELS
     return DEFAULT_MODELS
 
 
 def main(argv=None):
+    """The `udmono` command: subcommands parse, list, download, demo (see the module docstring)."""
     ap = argparse.ArgumentParser(prog="udmono", description=__doc__.split("\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     common = argparse.ArgumentParser(add_help=False)

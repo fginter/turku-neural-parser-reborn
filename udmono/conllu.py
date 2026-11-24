@@ -9,6 +9,7 @@ ID, FORM, LEMMA, UPOS, XPOS, FEATS, HEAD, DEPREL, DEPS, MISC = range(10)
 
 
 class Word:
+    """One syntactic word: its 10 CoNLL-U columns as strings (ID is renumbered on writing)."""
     __slots__ = ("cols",)
 
     def __init__(self, cols):
@@ -23,10 +24,12 @@ class Word:
 
     @property
     def head(self):
+        """HEAD as int; -1 if not a number ("_" in unannotated input)."""
         return int(self.cols[HEAD]) if self.cols[HEAD].isdigit() else -1
 
 
 class Token:
+    """One surface token as written: form, MISC (SpaceAfter etc.; for an MWT the range line's MISC) and its words."""
     __slots__ = ("form", "misc", "words")
 
     def __init__(self, form, misc, words):
@@ -34,14 +37,17 @@ class Token:
 
     @property
     def is_mwt(self):
+        """True for a multiword token (written as an ID range line followed by its words)."""
         return len(self.words) > 1
 
     @property
     def space_after(self):
+        """False iff MISC has SpaceAfter=No."""
         return "SpaceAfter=No" not in self.misc.split("|")
 
 
 class Sentence:
+    """Comment lines (with the leading '#'), tokens, and empty nodes kept aside (see the module docstring)."""
     __slots__ = ("comments", "tokens", "empties")
 
     def __init__(self, comments, tokens, empties=None):
@@ -50,6 +56,7 @@ class Sentence:
 
     @property
     def words(self):
+        """All words in order (word i has ID i+1)."""
         return [w for t in self.tokens for w in t.words]
 
     def text_and_spans(self):
@@ -66,7 +73,8 @@ class Sentence:
 
 
 def read_conllu(path):
-    """path or text file object"""
+    """Read a CoNLL-U file (path or text file object) -> list of Sentences. Raises ValueError on a line without
+    10 tab-separated columns."""
     if hasattr(path, "read"):
         return _read(path, getattr(path, "name", "<stream>"))
     with open(path, encoding="utf-8") as f:
@@ -74,6 +82,7 @@ def read_conllu(path):
 
 
 def _read(f, path):
+    """read_conllu on an open file; path is only used in error messages."""
     sents, comments, tokens, empties, pending = [], [], [], [], None  # pending = [end_id, Token]
     for line in f:
         line = line.rstrip("\n")
@@ -99,7 +108,7 @@ def _read(f, path):
             continue
         wid = int(cols[ID])
         w = Word(cols)
-        if pending is not None and wid <= pending[0]:
+        if pending is not None and wid <= pending[0]:  # a word inside the current MWT range
             pending[1].words.append(w)
             if wid == pending[0]:
                 pending = None
@@ -111,6 +120,9 @@ def _read(f, path):
 
 
 def write_conllu(sents, path_or_file):
+    """Write Sentences as CoNLL-U to a path or an open text file. Word IDs are renumbered 1..n and MWT range lines
+    regenerated from the tokens; a single-word token's MISC is written on its word; empty nodes go back after the
+    word they followed."""
     close = False
     f = path_or_file
     if isinstance(path_or_file, str):

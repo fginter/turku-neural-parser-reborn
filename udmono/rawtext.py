@@ -14,7 +14,7 @@ def is_cjk(ch):
 
 
 class AlignError(ValueError):
-    pass
+    """The CoNLL-U tokens do not match the raw text (the treebank's .txt and .conllu disagree)."""
 
 
 def align(text, sents):
@@ -24,7 +24,7 @@ def align(text, sents):
     out = []
     for si, s in enumerate(sents):
         spans = []
-        for t in s.tokens:
+        for t in s.tokens:  # skip whitespace, then match the form char by char
             while p < n and text[p].isspace():
                 p += 1
             a = p
@@ -54,6 +54,7 @@ def align(text, sents):
 
 
 def _ctx(text, p, si, form):
+    """Error message with 30 chars of text on each side of the failure point."""
     return f"sentence {si}: token {form!r} not found at {p}: {text[max(0, p - 30):p]!r} | {text[p:p + 30]!r}"
 
 
@@ -95,6 +96,8 @@ class RawDoc:
     ids with their char spans in the ORIGINAL text, and char -> subword map (whitespace -> preceding subword)."""
 
     def __init__(self, text, tok, chunk=20000):
+        """text: the raw text; tok: a fast tokenizer (offset mapping); chunk: characters per tokenizer call.
+        Sets ids (subword ids), spans ((start, end) in text per subword) and char_sub (subword index per char)."""
         self.text = text
         norm, nmap = [], []  # normalized chars and their positions in text
         n = len(text)
@@ -123,7 +126,7 @@ class RawDoc:
                 en = cut + 1 if cut > st else en
             enc = tok(norm[st:en], add_special_tokens=False, return_offsets_mapping=True)
             for sid, (a, b) in zip(enc["input_ids"], enc["offset_mapping"]):
-                if b > a and norm[st + a:st + b].strip():
+                if b > a and norm[st + a:st + b].strip():  # drop subwords that cover nothing or only a space
                     a2, b2 = st + a, st + b
                     while norm[a2] == " ":  # sentencepiece "▁x" offsets may include the space
                         a2 += 1
@@ -144,7 +147,8 @@ class RawDoc:
         self.char_sub = c2s
 
     def window(self, s0, n_sub):
-        """Subwords [s0, s0+n_sub) and the char range they cover: (ids, char_start, char_end)."""
+        """Subwords [s0, s0+n_sub) and the char range they cover: (ids, char_start, char_end). The range runs to the
+        next window subword's start, so whitespace after the last subword belongs to this window."""
         s1 = min(len(self.ids), s0 + n_sub)
         a = self.spans[s0][0] if s0 > 0 else 0
         b = self.spans[s1][0] if s1 < len(self.ids) else len(self.text)
@@ -155,6 +159,7 @@ class RawDoc:
         central. Yields (s0, char_start, char_end, own_start, own_end) with own_* the chars it labels."""
         starts = list(range(0, max(1, len(self.ids) - n_sub + stride), stride))  # last window reaches the end
         bounds = [(s0,) + self.window(s0, n_sub)[1:] for s0 in starts]
+        # consecutive windows overlap; each overlap is split at its middle: (next window's start + this one's end) / 2
         cuts = [0] + [(a2 + b1) // 2 for (_, _, b1), (_, a2, _) in zip(bounds, bounds[1:])] + [len(self.text)]
         for k, (s0, a, b) in enumerate(bounds):
             yield s0, a, b, cuts[k], cuts[k + 1]

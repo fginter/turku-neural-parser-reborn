@@ -26,6 +26,7 @@ METRICS = ["Tokens", "Words", "UPOS", "XPOS", "UFeats", "AllTags", "Lemmas", "UA
 
 
 def evaluate_files(gold_path, sys_path):
+    """Official CoNLL 2018 scores (F1 x 100) of a system file against gold, for METRICS."""
     g = ude.load_conllu_file(gold_path)
     s = ude.load_conllu_file(sys_path)
     r = ude.evaluate(g, s)
@@ -33,6 +34,7 @@ def evaluate_files(gold_path, sys_path):
 
 
 def predict_file(model, aligner, inp, outp, batch_size=64):
+    """Re-parse a CoNLL-U file on its own (gold) tokens and write the predictions."""
     model.eval()
     sents = read_conllu(inp)
     dev = model.device
@@ -42,6 +44,8 @@ def predict_file(model, aligner, inp, outp, batch_size=64):
 
 
 def save_model(model, out):
+    """Write model.pt, config.json and vocabs.json to out. model.pt holds only what training changed: the LoRA
+    weights (the trainable encoder.* parameters) and all heads; the frozen base encoder comes from the Hub."""
     os.makedirs(out, exist_ok=True)
     trainable = {n for n, p in model.named_parameters() if p.requires_grad}
     sd = {k: v.detach().cpu() for k, v in model.state_dict().items()
@@ -52,12 +56,13 @@ def save_model(model, out):
 
 
 def load_model(path, device):
+    """A run directory -> (UDModel, Aligner) in eval mode on device (base encoder from the Hub + model.pt)."""
     from transformers import AutoTokenizer
     cfg = load_json(os.path.join(path, "config.json"))
     vocabs = Vocabs.from_json(load_json(os.path.join(path, "vocabs.json")))
     model = UDModel(cfg, vocabs)
     sd = torch.load(os.path.join(path, "model.pt"), map_location="cpu")
-    missing, unexpected = model.load_state_dict(sd, strict=False)
+    missing, unexpected = model.load_state_dict(sd, strict=False)  # base encoder weights are not in model.pt
     bad = [k for k in missing if not k.startswith("encoder.")]
     assert not bad and not unexpected, (bad, unexpected)
     model.to(device).eval()
@@ -66,6 +71,8 @@ def load_model(path, device):
 
 
 def main(argv=None):
+    """Training CLI (see the module docstring): build vocabularies, train with AdamW + linear warm-up/decay and EMA,
+    select the best EMA checkpoint on dev, then score the saved model on dev (and --test if given)."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--encoder", required=True)
     ap.add_argument("--train", required=True)
@@ -93,7 +100,7 @@ def main(argv=None):
     os.makedirs(a.out, exist_ok=True)
     log = open(os.path.join(a.out, "train.log"), "a")
 
-    def p(*x):
+    def p(*x):  # print to stdout and train.log
         s = " ".join(str(y) for y in x)
         print(s, flush=True)
         print(s, file=log, flush=True)
@@ -126,6 +133,7 @@ def main(argv=None):
     p(f"trainable encoder params={sum(q.numel() for q in enc_params):,} heads={sum(q.numel() for q in head_params):,}")
     opt = torch.optim.AdamW([{"params": enc_params, "lr": a.lr_enc}, {"params": head_params, "lr": a.lr_heads}],
                             weight_decay=0.01)
+    # learning rate: linear warm-up over the first 5% of steps, then linear decay to 0 at max_steps
     warm = max(1, int(0.05 * max_steps))
     def lr_lambda(s):
         return (s + 1) / warm if s < warm else max(0.0, (max_steps - s) / max(1, max_steps - warm))
@@ -143,6 +151,7 @@ def main(argv=None):
                 q.copy_(ema[n])
                 ema[n] = tmp
 
+    # ---- training loop: epochs of shuffled length-bucketed batches until max_steps updates ----
     best, best_step, step, epoch, bad_steps = -1.0, 0, 0, 0, 0
     t0 = time.time()
     run, gmax = {}, 0.0
@@ -184,12 +193,13 @@ def main(argv=None):
             with torch.no_grad():
                 for n, q in ema_params:
                     ema[n].mul_(d).add_(q.detach().float(), alpha=1 - d)
-            for k, v in losses.items():
+            for k, v in losses.items():  # running averages for the log only
                 run[k] = 0.98 * run.get(k, v.item()) + 0.02 * v.item()
             if step % 50 == 0:
                 p(f"step {step} " + " ".join(f"{k}={v:.3f}" for k, v in run.items())
                   + f" gmax={gmax:.1f} {time.time() - t0:.0f}s")
                 gmax = 0.0
+            # dev evaluation with the EMA weights; selection score = mean of LAS, MLAS and BLEX
             if step % eval_every == 0 or step == max_steps:
                 swap_ema()
                 pred = os.path.join(a.out, "dev.pred.conllu")
@@ -207,7 +217,7 @@ def main(argv=None):
         epoch += 1
 
     p(f"done. best sel={best:.2f} at step {best_step}")
-    model, aligner = load_model(a.out, dev)
+    model, aligner = load_model(a.out, dev)  # the selected checkpoint, reloaded exactly as a user would
     final = {}
     for split, path in [("dev", dev_path), ("test", a.test)]:
         if not path:

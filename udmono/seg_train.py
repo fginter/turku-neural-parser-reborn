@@ -28,6 +28,7 @@ SEG_METRICS = ["Tokens", "Sentences", "Words"]
 
 
 def load_split(conllu):
+    """X.conllu -> (text of X.txt, per-char labels from aligning the CoNLL-U tokens to it)."""
     text = open(conllu[:-len(".conllu")] + ".txt", encoding="utf-8").read()
     return text, char_labels(len(text), align(text, read_conllu(conllu)))
 
@@ -42,7 +43,7 @@ def slice_bounds(text, size=SEG_SLICE_CHARS):
     cuts, a, n = [0], 0, len(text)
     while n - a > size:
         lo, hi = a + size * 4 // 5, a + size
-        c = text.rfind("\n\n", lo, hi)
+        c = text.rfind("\n\n", lo, hi)  # search window: the last fifth of the slice
         if c < 0:
             c = next((i for i in range(hi - 1, lo - 1, -1) if text[i].isspace()), hi)
         a = max(c, a + 1)
@@ -51,12 +52,13 @@ def slice_bounds(text, size=SEG_SLICE_CHARS):
 
 
 def segment_text(model, aligner, text):
+    """Raw text -> token-only Sentences (segmenter output, flat placeholder trees)."""
     return to_conllu(text, decode(text, segment_labels(model, aligner, text)))
 
 
 def segment_labels(model, aligner, text):
     """Per-char O/T/S labels for a whole document (labelled slice by slice)."""
-    n_sub = model.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix)
+    n_sub = model.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix)  # subwords per window
     lab = bytearray()
     cuts = slice_bounds(text)
     if len(cuts) > 2:
@@ -68,6 +70,7 @@ def segment_labels(model, aligner, text):
 
 
 def eval_seg(model, aligner, conllu, out):
+    """Segment X.txt next to X.conllu, write the result to out and score it against X.conllu (SEG_METRICS)."""
     text = open(conllu[:-len(".conllu")] + ".txt", encoding="utf-8").read()
     write_conllu(segment_text(model, aligner, text), out)
     r = ude.evaluate(ude.load_conllu_file(conllu), ude.load_conllu_file(out))
@@ -75,6 +78,7 @@ def eval_seg(model, aligner, conllu, out):
 
 
 def save_model(model, out):
+    """Write seg.pt (LoRA + segmenter head; not the frozen base encoder) and seg_config.json to out."""
     os.makedirs(out, exist_ok=True)
     trainable = {n for n, p in model.named_parameters() if p.requires_grad}
     sd = {k: v.detach().cpu() for k, v in model.state_dict().items() if k in trainable or not k.startswith("encoder.")}
@@ -83,6 +87,7 @@ def save_model(model, out):
 
 
 def load_model(path, device):
+    """A segmenter run directory -> (model, Aligner) in eval mode on device."""
     from transformers import AutoTokenizer
     cfg = load_json(os.path.join(path, "seg_config.json"))
     model = build_model(cfg)
@@ -93,6 +98,7 @@ def load_model(path, device):
 
 
 def main(argv=None):
+    """Training CLI (see the module docstring): fixed step budget, AdamW + linear warm-up/decay, dev selection."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--encoder", required=True)
     ap.add_argument("--train", required=True)
@@ -117,7 +123,7 @@ def main(argv=None):
     os.makedirs(a.out, exist_ok=True)
     log = open(os.path.join(a.out, "seg_train.log"), "a")
 
-    def p(*x):
+    def p(*x):  # print to stdout and seg_train.log
         s = " ".join(str(y) for y in x)
         print(s, flush=True)
         print(s, file=log, flush=True)
@@ -126,6 +132,7 @@ def main(argv=None):
     from transformers import AutoTokenizer
     aligner = Aligner(AutoTokenizer.from_pretrained(a.encoder))
     text, lab = load_split(a.train)
+    # characters per subword, measured on the first 50k chars: sizes the raw slices that sample() cuts
     probe = RawDoc(text[:50000], aligner.tok)
     chars_per_sub = min(50000, len(text)) / max(1, len(probe.ids))
     n_sub = a.max_len - len(aligner.prefix) - len(aligner.suffix)
@@ -150,6 +157,7 @@ def main(argv=None):
     pad_id = aligner.tok.pad_token_id or 0
 
     best, best_step, run, t0 = -1.0, 0, None, time.time()
+    # ---- training loop: every step draws fresh random windows (no epochs) ----
     for step in range(1, a.max_steps + 1):
         model.train()
         batch = []
@@ -160,7 +168,7 @@ def main(argv=None):
         with autocast(dev):
             logits, cmask = model([(ids, f) for ids, f, _ in batch], aligner.prefix, aligner.suffix, pad_id)
         C = logits.size(1)
-        y = torch.tensor([yy + [-100] * (C - len(yy)) for _, _, yy in batch], device=dev)
+        y = torch.tensor([yy + [-100] * (C - len(yy)) for _, _, yy in batch], device=dev)  # padded chars: ignored
         loss = F.cross_entropy(logits.flatten(0, 1), y.flatten(), ignore_index=-100)
         if not torch.isfinite(loss):
             p(f"step {step}: non-finite loss, skipping")

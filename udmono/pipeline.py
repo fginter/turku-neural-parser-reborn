@@ -44,6 +44,7 @@ def read_text(path, errors="strict"):
 
 
 def parse_sentences(model, aligner, sents, batch_size=64):
+    """Parse token-level Sentences with a loaded parser (UDModel, Aligner) in eval mode and the device's precision."""
     model.eval()
     dev = model.device
     with torch.no_grad(), autocast(dev):
@@ -51,6 +52,7 @@ def parse_sentences(model, aligner, sents, batch_size=64):
 
 
 def main(argv=None):
+    """python -m udmono.pipeline: see the module docstring."""
     ap = argparse.ArgumentParser(prog="udmono", description=__doc__.split("\n")[0])
     ap.add_argument("--parser", required=True, help="parser model dir")
     ap.add_argument("--seg", help="segmenter model dir (needed for text and sentences input)")
@@ -78,7 +80,7 @@ def run(p, text, fmt, keep, comment_lines, output, gold=None, verbose=True, erro
     timing (excluding model loading) to stderr; gold: also score against this CoNLL-U (needs an output file)."""
     if gold and output == "-":
         error("--gold needs --output FILE")
-    t0 = time.time()
+    t0 = time.time()  # load the models first, so that the parse time below is parsing only
     p.parser()
     if fmt in ("text", "sentences"):
         p.segmenter()
@@ -89,7 +91,7 @@ def run(p, text, fmt, keep, comment_lines, output, gold=None, verbose=True, erro
         out = p.parse_conllu(text, keep=keep)
     else:
         out = p.parse_lines(text, fmt)
-    if p.device.type == "cuda":
+    if p.device.type == "cuda":  # GPU work is asynchronous: wait for it before taking the time
         torch.cuda.synchronize()
     t2 = time.time()
     if output == "-":
@@ -104,6 +106,7 @@ def run(p, text, fmt, keep, comment_lines, output, gold=None, verbose=True, erro
     if gold:
         r = ude.evaluate(ude.load_conllu_file(gold), ude.load_conllu_file(output))
         m = {k: 100 * r[k].f1 for k in ["Sentences"] + METRICS}
+        # sel = mean of LAS, MLAS and BLEX: the single number used for checkpoint selection in training
         print("RAW " + " ".join(f"{k}={m[k]:.2f}" for k in ["Sentences"] + METRICS)
               + f" sel={(m['LAS'] + m['MLAS'] + m['BLEX']) / 3:.2f}", file=sys.stderr)
 

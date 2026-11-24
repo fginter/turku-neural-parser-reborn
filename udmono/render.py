@@ -9,10 +9,14 @@ ATTACH, RADIUS = 4, 7   # spacing of arc ends at a word; corner radius
 
 
 def _width(w):
+    """Horizontal space of a word column: its widest label (form, UPOS, lemma) + a gap."""
     return max(len(w.form) * FORM_PX, len(w.upos) * SMALL_PX, len(w.lemma) * SMALL_PX, 24) + GAP
 
 
 def sentence_svg(sent):
+    """One sentence as an inline SVG arc diagram: arcs above (labels on the arcs, arrows towards the dependent, the
+    root marked by a vertical line from the top), then form / UPOS / lemma per word, MWT brackets underneath.
+    Hovering a form shows its XPOS and FEATS. Empty string for an empty sentence."""
     words = sent.words
     if not words:
         return ""
@@ -22,6 +26,7 @@ def sentence_svg(sent):
         xs.append(x + wd / 2)
         x += wd
     width = x + 10
+    # (dependent index, head index, label), 0-based; root attachments and self-loops are drawn separately / skipped
     arcs = [(i, w.head - 1, w.deprel) for i, w in enumerate(words) if w.head > 0 and w.head - 1 != i]
     # arc level: 1 + the highest level of the arcs nested inside it
     level = {}
@@ -45,6 +50,7 @@ def sentence_svg(sent):
             out_arcs = sorted((a for a in arcs if a[1] == h and (a[0] - h) * side > 0), key=lambda a: -level[a[0]])
             for k, (i, _, _) in enumerate(out_arcs):
                 head_x[i] = xs[h] + side * ATTACH * (k + 1)
+    # each arc: up from the head, a rounded corner, across at its level's height, down to the dependent
     for i, h, rel in arcs:
         x1, x2 = head_x[i], xs[i]
         d = 1 if x2 > x1 else -1
@@ -57,7 +63,7 @@ def sentence_svg(sent):
         out.append(f'<text x="{mid:.1f}" y="{ya + 4:.1f}" text-anchor="middle" font-size="11" '
                    f'fill="var(--color-accent, #2563eb)" {halo}>{html.escape(rel)}</text>')
         out.append(_arrow(mid + d * (half + 7), ya, d, halo))
-    for i, w in enumerate(words):
+    for i, w in enumerate(words):  # root line, then the three text rows under each word
         if w.head == 0:
             out.append(f'<path d="M{xs[i]:.1f},8 L{xs[i]:.1f},{y0 - 2}" stroke="currentColor" stroke-opacity="0.5" '
                        'stroke-width="1.2"/>')
@@ -96,10 +102,12 @@ def _arrow(x, y, d, halo):
 
 
 def feature_tip(w):
+    """Tooltip text of a word: form, lemma, UPOS, XPOS, FEATS."""
     return f"{w.form}  lemma={w.lemma}  {w.upos}  {w.xpos}  {w.feats}"
 
 
 def sent_text(sent):
+    """The sentence's # text, or its token forms joined by spaces."""
     for c in sent.comments:
         if c.startswith("# text = "):
             return c[len("# text = "):]
@@ -107,6 +115,7 @@ def sent_text(sent):
 
 
 def render_doc(doc, max_sents=50):
+    """HTML for a parsed document: numbered sentence text + diagram, at most max_sents (the rest only counted)."""
     parts = ['<div style="display:flex;flex-direction:column;gap:18px">']
     for k, s in enumerate(doc[:max_sents]):
         parts.append('<div><div style="font-size:13px;opacity:.75;margin-bottom:4px">'

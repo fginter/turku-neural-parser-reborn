@@ -17,6 +17,7 @@ _COL = {"upos": 3, "xpos": 4, "feats": 5, "lemma": 2}
 
 
 def is_comment(line):
+    """A metadata line: "# ..." or a bare "#" (not "#hashtag", which is text)."""
     return line == "#" or line.startswith("# ")
 
 
@@ -40,7 +41,7 @@ def read_lines(text, comment_lines=True):
         else:
             out.append((pend, newpar or not out, line))
             pend, newpar = [], False
-    if not any_blank:
+    if not any_blank:  # no blank lines at all: no paragraph marks (not even on the first line)
         out = [(c, False, l) for c, _, l in out]
     return out
 
@@ -65,6 +66,8 @@ def split_text_blocks(text, comment_lines):
 
 
 def tokenized_sentence(line, comments):
+    """A pre-tokenized line -> Sentence of single-word tokens with a placeholder tree (all attached to the first
+    word), which the parser replaces. No SpaceAfter=No: the reconstructed text has spaces between all tokens."""
     toks = line.split()
     cols = lambda i, f: [str(i + 1), f, "_", "_", "_", "_", "0" if i == 0 else "1", "root" if i == 0 else "dep", "_", "_"]
     return Sentence(list(comments), [Token(f, "_", [Word(cols(i, f))]) for i, f in enumerate(toks)])
@@ -95,12 +98,13 @@ def finalize(sents, newpars=None):
 
 
 def _valid_tree(heads):
+    """heads[i] = head of word i+1 (0 = ROOT, -1 = missing): exactly one root, all heads in range, no cycles."""
     n = len(heads)
     if not heads or any(h < 0 or h > n for h in heads) or sum(1 for h in heads if h == 0) != 1:
         return False
     for d in range(1, n + 1):
         seen, v = set(), d
-        while v != 0:
+        while v != 0:  # walk up from each word: must reach ROOT without revisiting a word
             if v in seen:
                 return False
             seen.add(v)
@@ -118,14 +122,14 @@ def merge_kept(inp, pred, keep):
     for s_in, s_out in zip(inp, pred):
         aligned = len(s_in.tokens) == len(s_out.tokens) and all(
             len(a.words) == len(b.words) for a, b in zip(s_in.tokens, s_out.tokens))
-        for a, b in zip(s_in.tokens, s_out.tokens):
+        for a, b in zip(s_in.tokens, s_out.tokens):  # word-level columns, per token
             if len(a.words) != len(b.words):
                 continue
             for wa, wb in zip(a.words, b.words):
                 for name, ci in _COL.items():
                     if name in keep:
                         wb.cols[ci] = wa.cols[ci]
-                if "misc" in keep and b.is_mwt:
+                if "misc" in keep and b.is_mwt:  # word MISC inside an MWT (token MISC is always the input's)
                     wb.cols[MISC] = wa.cols[MISC]
         if "deps" in keep and aligned:  # enhanced graph refers to word ids: only with a 1:1 word alignment
             for wa, wb in zip(s_in.words, s_out.words):

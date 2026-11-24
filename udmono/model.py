@@ -46,6 +46,7 @@ def smoothed_ce(logits, target, valid, eps):  # used for arcs: the candidate hea
 
 
 def mlp(i, o, drop):
+    """Linear(i -> o) + GELU + dropout: the projection used in front of every classifier and biaffine scorer."""
     return nn.Sequential(nn.Linear(i, o), nn.GELU(), nn.Dropout(drop))
 
 
@@ -59,13 +60,22 @@ class ScalarMix(nn.Module):
         self.gamma = nn.Parameter(torch.ones(1))
 
     def forward(self, hs):
+        """hs: tuple of (R, L, d) hidden states, embeddings first (len n) -> (R, L, d)."""
         w = self.w.softmax(0)
         return self.gamma * sum(wi * h for wi, h in zip(w, hs))
 
 
 class UDModel(nn.Module):
+    """Encoder + all word-level heads (see the module docstring for the data flow).
+
+    Shapes used throughout: B sentences, T tokens, W words (after MWT expansion), d encoder width, R encoder rows
+    (a sentence longer than max_len spans several rows), L subwords per row. Training: loss(items, aligner) -> dict
+    of per-task losses. Inference: predict_sentences(sents, aligner) -> list of Sentences."""
+
     def __init__(self, cfg, vocabs, load_pretrained=True, encoder=None):
-        """encoder: an existing (peft-wrapped) encoder to use instead of building one; shared between models in
+        """cfg: the run config (encoder name, lora_r, max_len, dims, dropouts, loss settings); vocabs: data.Vocabs.
+        load_pretrained=False builds the encoder from its config only (weights come from a checkpoint afterwards).
+        encoder: an existing (peft-wrapped) encoder to use instead of building one; shared between models in
         packs.Store, where each model's LoRA weights are a named adapter."""
         super().__init__()
         from transformers import AutoConfig, AutoModel
@@ -87,16 +97,22 @@ class UDModel(nn.Module):
         d = ecfg.hidden_size
         self.d = d
         drop = cfg.get("dropout", 0.2)
+        # ---- heads. Everything below is trained from scratch; only the encoder is pretrained (and LoRA-adapted).
         # one layer mix shared by all tasks (a ModuleDict only for the saved key names, mix.all.*)
         self.mix = nn.ModuleDict({"all": ScalarMix(ecfg.num_hidden_layers + 1)})
         self.drop = nn.Dropout(drop)
+        # part index of a word within its token: 0 = the token is not an MWT, 1..MAX_PARTS = k-th part. Starts at
+        # zero, so before training a word vector is exactly its token's vector.
         self.part_emb = nn.Embedding(MAX_PARTS + 1, d)
         nn.init.zeros_(self.part_emb.weight)
-        self.mwt = nn.Linear(d, 2)
+        self.mwt = nn.Linear(d, 2)  # per token: is it a multiword token?
         self.upos = nn.Sequential(mlp(d, d, drop), nn.Linear(d, len(vocabs.upos)))
         self.xpos = nn.Sequential(mlp(d, d, drop), nn.Linear(d, len(vocabs.xpos)))
         # FEATS: one softmax over whole FEATS strings seen in training (Trankit-style)
         self.feats = nn.Sequential(mlp(d, d, drop), nn.Linear(d, len(vocabs.bundles)))
+        # Biaffine dependency scorer (Dozat & Manning): separate dependent/head projections; arcs score
+        # dep_i U head_j + u . head_j (the head-only term is a prior on how good a head j is), labels score
+        # dep_i U_l head_j + a linear term over both. self.root is a learned vector standing in for the ROOT word.
         a, l = cfg.get("arc_dim", 512), cfg.get("lab_dim", 128)
         self.root = nn.Parameter(torch.randn(d) * 0.02)
         hdrop = cfg.get("head_dropout", drop)
@@ -106,17 +122,22 @@ class UDModel(nn.Module):
         self.lab_dep, self.lab_head = mlp(d, l, hdrop), mlp(d, l, hdrop)
         self.lab_U = nn.Parameter(torch.zeros(len(vocabs.deprel), l, l))
         self.lab_lin = nn.Linear(2 * l, len(vocabs.deprel))
+        # one character decoder for two tasks (lemmas, MWT expansion), told apart by a task tag
         self.dec = CharDecoder(vocabs, d)
         self.task_lemma = vocabs.tags.get(TASK_LEMMA)
         self.task_mwt = vocabs.tags.get(TASK_MWT)
 
     @property
     def device(self):
+        """Device of the heads (the encoder is on the same one)."""
         return self.root.device
 
     # ---- encoder -------------------------------------------------------------------
     def encode(self, items, aligner):
-        """Return token vectors (B, T, d) and token mask."""
+        """Run the encoder over featurized items (data.featurize) -> token vectors (B, T, d) and token mask (B, T).
+
+        A token's vector is the mean of its subwords' vectors (after the layer mix). aligner (data.Aligner) holds the
+        tokenizer and the special tokens wrapped around each row. Training adds subword dropout (cfg sub_mask)."""
         dev = self.device
         maxc = self.cfg["max_len"] - len(aligner.prefix) - len(aligner.suffix)
         # A sentence longer than the encoder's max_len is cut into several rows (no overlap); where[b] = list of
@@ -137,8 +158,11 @@ class UDModel(nn.Module):
         pad_id = aligner.tok.pad_token_id or 0
         ids = torch.tensor([r + [pad_id] * (L - len(r)) for r in rows], device=dev)
         am = torch.tensor([[1] * len(r) + [0] * (L - len(r)) for r in rows], device=dev)
+        # all hidden states, not just the last: ScalarMix below weighs every layer
         out = self.encoder(input_ids=ids, attention_mask=am, output_hidden_states=True)
-        # token pooling: mean over (possibly capped) subwords of each token
+        # Token pooling: mean over (possibly capped) subwords of each token, done as one gather. gidx[b, t, k] is the
+        # flat index (row * L + position) of the k-th subword of token t of item b in the (R*L, d) layer-mixed
+        # output; gmask marks the real entries (tokens have different subword counts, K is the largest).
         P = len(aligner.prefix)
         B = len(items)
         T = max(len(it.tok_subs) for it in items)
@@ -152,29 +176,41 @@ class UDModel(nn.Module):
                     gidx[b, t, k] = row * L + P + (si - st)
                     gmask[b, t, k] = 1
         gidx, gmask = gidx.to(dev), gmask.to(dev)
-        tmask = gmask[:, :, 0] > 0
+        tmask = gmask[:, :, 0] > 0  # a token exists iff it has a first subword
         flat = self.mix["all"](out.hidden_states).reshape(-1, self.d)  # (R*L, d)
+        # (B, T, K, d) gathered subwords -> masked mean over K -> (B, T, d)
         tv = (flat[gidx] * gmask.unsqueeze(-1).to(flat.dtype)).sum(2) / gmask.sum(2, keepdim=True).clamp(min=1).to(flat.dtype)
         return self.drop(tv), tmask
 
     def word_vectors(self, tv, word_tok, word_part):
+        """Token vectors (B, T, d) -> word vectors (B, W, d). word_tok[b, w] = the token word w belongs to,
+        word_part[b, w] = its part index (0 for a plain token); the parts of an MWT share the token vector and differ
+        by the part embedding."""
         B = tv.size(0)
         wv = tv[torch.arange(B, device=tv.device).unsqueeze(1), word_tok]
         return wv + self.part_emb(word_part).to(wv.dtype)
 
     # ---- heads -----------------------------------------------------------------------
     def arc_scores(self, wv, wmask):
+        """Biaffine arc scores. wv (B, W, d) word vectors, wmask (B, W) real words.
+
+        Returns s (B, W, W+1) float32, s[b, i, j] = score of word i+1 having head j (j = 0 is ROOT, j > 0 word j),
+        padded heads set to -1e9; and hv (B, W+1, d), the head-side vectors (ROOT + words), reused by lab_scores."""
         B = wv.size(0)
         hv = torch.cat([self.root.to(wv.dtype).expand(B, 1, -1), wv], 1)
         dep, head = self.arc_dep(wv), self.arc_head(hv)
+        # bilinear term dep_i U head_j for all (i, j) at once, + head-only prior u . head_j broadcast over i
         s = torch.einsum("bia,ac,bjc->bij", dep, self.arc_U.to(dep.dtype), head) + self.arc_u(head).transpose(1, 2)
         hmask = torch.cat([torch.ones_like(wmask[:, :1]), wmask], 1)
         return s.float().masked_fill(~hmask.unsqueeze(1), -1e9), hv
 
     def lab_scores(self, wv, hv, heads):
+        """Dependency label scores (B, W, n_deprels) float32 for given heads (B, W) (gold in training, MST output at
+        inference): each word is scored only against its own head, so labels never compete across heads."""
         dep = self.lab_dep(wv)
         hall = self.lab_head(hv)
-        h = hall[torch.arange(wv.size(0), device=wv.device).unsqueeze(1), heads]
+        h = hall[torch.arange(wv.size(0), device=wv.device).unsqueeze(1), heads]  # (B, W, l): each word's head
+        # one bilinear form per label: s[b, w, l] = dep[b, w] U_l h[b, w]
         s = torch.einsum("bwi,lij,bwj->bwl", dep, self.lab_U.to(dep.dtype), h)
         return (s + self.lab_lin(torch.cat([dep, h], -1))).float()
 
@@ -185,17 +221,21 @@ class UDModel(nn.Module):
 
     # ---- training ----------------------------------------------------------------------
     def _pad(self, rows, v=0):
+        """List of int lists -> (len(rows), longest) long tensor on the model's device, padded with v."""
         L = max(len(r) for r in rows)
         return torch.tensor([r + [v] * (L - len(r)) for r in rows], device=self.device)
 
     def loss(self, items, aligner):
+        """Training losses for a batch of featurized items (gold tokens, words and annotation):
+        {"mwt", "upos", "xpos", "feats", "arc", "lab", "lemma", "mwt_exp"} -> scalar tensors (the last two are missing
+        when the batch has no example for them). train.py sums them with equal weights."""
         cfg = self.cfg
         tv, tmask = self.encode(items, aligner)
         losses = {}
         # MWT detection
         mwt_gold = self._pad([it.mwt for it in items], -100)
         losses["mwt"] = F.cross_entropy(self.mwt(tv).float().flatten(0, 1), mwt_gold.flatten(), ignore_index=-100)
-        # words
+        # words: gold MWT expansion in training (word_tok/word_part come from the treebank)
         word_tok = self._pad([it.word_tok for it in items])
         word_part = self._pad([it.word_part for it in items])
         wmask = self._pad([[1] * len(it.word_tok) for it in items]).bool()
@@ -206,6 +246,7 @@ class UDModel(nn.Module):
         losses["xpos"] = F.cross_entropy(xpos_l.flatten(0, 1), ign("xpos").flatten(), ignore_index=-100)
         losses["feats"] = F.cross_entropy(self.feats(wv).float().flatten(0, 1), ign("bundle").flatten(),
                                           ignore_index=-100)
+        # arcs: a softmax over candidate heads per word (no tree constraint in training); labels given the gold head
         arc, hv = self.arc_scores(wv, wmask)
         heads = ign("head")
         ls = cfg.get("label_smoothing", 0.0)
@@ -226,7 +267,7 @@ class UDModel(nn.Module):
         W = wv.size(1)
         for b, it in enumerate(items):
             for i, lem in enumerate(it.lemma):
-                if lem == "_" and it.word_forms[i] != "_":
+                if lem == "_" and it.word_forms[i] != "_":  # no lemma annotated: nothing to learn from
                     continue
                 if random.random() < cfg.get("p_pred_tags", 0.5):
                     up = self.vocabs.upos.itos[pu[b][i]]
@@ -234,6 +275,7 @@ class UDModel(nn.Module):
                 else:
                     up = self.vocabs.upos.itos[it.upos[i]]
                     fd = {n: self.vocabs.feats[n].itos[v] for n, v in zip(names, it.feats[i]) if v > 0}
+                # FEATS is only used together with UPOS (dropping UPOS drops both)
                 r = random.random()
                 use_up = r > cfg.get("p_drop_upos", 0.15)
                 use_f = use_up and random.random() > cfg.get("p_drop_feats", 0.15)
@@ -243,6 +285,7 @@ class UDModel(nn.Module):
         lem_loss = self.dec.loss(exs, flat_wv)
         if lem_loss is not None:
             losses["lemma"] = lem_loss
+        # MWT expansion examples: every gold MWT token, conditioned on its token vector (index b * T + t into flat_tv)
         flat_tv = tv.reshape(-1, self.d)
         T = tmask.size(1)
         mexs = [Example(self.task_mwt, [], it.tok_forms[t], it.mwt_target[t], b * T + t)
@@ -254,7 +297,11 @@ class UDModel(nn.Module):
     # ---- prediction ----------------------------------------------------------------------
     @torch.no_grad()
     def predict(self, items, aligner):
-        """Returns list of predicted Sentences (same tokens/comments as input)."""
+        """Predict one batch of featurized items -> list of Sentences (same tokens, comments and token MISC as the
+        input; words, tags, lemmas and trees predicted). No guards here: use predict_sentences.
+
+        Steps: encode -> MWT flags -> expand flagged tokens (char decoder) -> word vectors -> UPOS/XPOS/FEATS ->
+        arc scores -> MST per sentence (CPU) -> labels for the chosen heads -> lemmas (char decoder) -> Sentences."""
         tv, tmask = self.encode(items, aligner)
         B, T = tmask.size(0), tmask.size(1)
         flat_tv = tv.reshape(-1, self.d)
@@ -272,10 +319,12 @@ class UDModel(nn.Module):
                 if is_mwt[b][t] and len(it.tok_forms[t]) <= MAX_DEC_CHARS:
                     mexs.append(Example(self.task_mwt, [], it.tok_forms[t], None, b * T + t))
                     mpos.append((b, t))
+        # an expansion is used only if it has at least two parts; otherwise the token stays one word
         for (b, t), s in zip(mpos, self.dec.generate(mexs, flat_tv)):
             parts = [p for p in s.split(SEP_CHAR) if p]
             if len(parts) >= 2:
                 expansions[(b, t)] = parts
+        # words of each sentence: the expansion's parts for MWT tokens, the token itself otherwise
         word_tok, word_part, word_forms = [], [], []
         for b, it in enumerate(items):
             wt, wp, wf = [], [], []
@@ -296,6 +345,8 @@ class UDModel(nn.Module):
         fdict = self.feat_dicts(wv)
         arc, hv = self.arc_scores(wv, wmask)
         arc = arc.log_softmax(-1).cpu().numpy()  # log-probabilities: MST maximizes their sum = the tree's probability
+        # MST per sentence on the CPU. S is (n+1, n+1) with row 0 (ROOT has no head) left at 0: mst.decode wants a
+        # square matrix S[dep, head] and returns heads[0] = -1 for ROOT, dropped by [1:].
         heads = []
         for b in range(B):
             n = len(word_tok[b])
@@ -306,6 +357,7 @@ class UDModel(nn.Module):
         labs = self.lab_scores(wv, hv, hp).argmax(-1).tolist()
         V = self.vocabs
         feats = [[fdict[b][i] for i in range(len(word_tok[b]))] for b in range(B)]
+        # lemmas: one decoder example per word, conditioned on the predicted UPOS + FEATS and the word vector
         flat_wv = wv.reshape(-1, self.d)
         lexs, long_forms = [], []
         for b in range(B):
@@ -316,8 +368,10 @@ class UDModel(nn.Module):
                     continue
                 tags = V.tag_ids(V.upos.itos[upos[b][i]], feats[b][i])
                 lexs.append(Example(self.task_lemma, tags, f, None, b * W + i))
+        # put lemmas back in word order: guarded (long) forms are their own lemma, the rest come from the decoder
         gen = iter(self.dec.generate(lexs, flat_wv))
         lemmas = iter([f if len(f) > MAX_DEC_CHARS else next(gen) for b in range(B) for f in word_forms[b]])
+        # build Sentences: the input's tokens with predicted words; an empty lemma falls back to the form
         out = []
         for b, it in enumerate(items):
             toks, wi = [], 0
@@ -347,10 +401,12 @@ class UDModel(nn.Module):
             for k in range(0, max(1, len(s.tokens)), MAX_SENT_TOKENS):
                 chunks.append(Sentence(s.comments if k == 0 else [], s.tokens[k:k + MAX_SENT_TOKENS]))
                 owner.append(si)
-        items = [featurize(c, aligner, self.vocabs, gold=False) for c in chunks]
+        items = [featurize(c, aligner, self.vocabs, gold=False) for c in chunks]  # tokens -> subword ids
         if keep_words:
             for it, c in zip(items, chunks):
                 it.given_words = [[w.form for w in t.words] if t.is_mwt else None for t in c.tokens]
+        # Batches of similar length (sorted by subword count: little padding); a batch is cut when it reaches
+        # batch_size sentences or MAX_BATCH_SUBS subwords. i = None at the end flushes the last batch.
         order = sorted(range(len(items)), key=lambda i: len(items[i].sub_ids))
         pred = [None] * len(items)
         batch, subs = [], 0

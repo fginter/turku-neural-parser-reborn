@@ -20,6 +20,9 @@ from .data import PAD, UNK, BOS, EOS, SEP, SEP_CHAR
 
 
 class Example:
+    """One decoder input. task: the task tag id (TASK_LEMMA or TASK_MWT); tags: tag ids (UPOS, Feat=Val) appended
+    after the characters; src: the input form; tgt: the target string (None at inference; MWT parts joined with
+    SEP_CHAR); cond: row of the context-vector matrix passed to loss/generate, or -1 for none (learned null)."""
     __slots__ = ("task", "tags", "src", "tgt", "cond")
 
     def __init__(self, task, tags, src, tgt=None, cond=-1):
@@ -28,34 +31,52 @@ class Example:
 
 
 class CharDecoder(nn.Module):
+    """BiGRU encoder over the source sequence, GRU decoder with attention and a three-way output mixture (generate /
+    copy / copy lowercased). Greedy decoding. Runs in fp32 (autocast off) whatever the model's precision.
+
+    Ids: target characters are 0..V-1 (vocabs.chars; the first ids are PAD, UNK, BOS, EOS, SEP); source tags are
+    V + tag id in the same source embedding. Characters outside the vocabulary get per-example extended ids V, V+1,
+    ... ("ext"), so the copy distribution can still produce them."""
+
     def __init__(self, vocabs, cond_dim, emb=128, hid=256, dec=512, dropout=0.2):
+        """cond_dim: width of the context vectors (the encoder's d); emb: char/tag embedding size; hid: encoder GRU
+        size per direction; dec: decoder GRU size."""
         super().__init__()
         self.V = len(vocabs.chars)
         self.vocabs = vocabs
         self.src_emb = nn.Embedding(self.V + len(vocabs.tags), emb, padding_idx=PAD)
         self.tgt_emb = nn.Embedding(self.V, emb, padding_idx=PAD)
         self.enc = nn.GRU(emb, hid, batch_first=True, bidirectional=True)
-        self.cond_proj = nn.Linear(cond_dim, dec)
-        self.null_cond = nn.Parameter(torch.zeros(dec))
-        self.init = nn.Linear(dec + 2 * hid, dec)
-        self.cell = nn.GRUCell(emb + 2 * hid, dec)
-        self.att = nn.Linear(dec, 2 * hid, bias=False)
-        self.out = nn.Linear(dec + 2 * hid + dec, self.V)
-        self.gate = nn.Linear(dec + 2 * hid + emb, 3)
+        self.cond_proj = nn.Linear(cond_dim, dec)       # context vector -> decoder space
+        self.null_cond = nn.Parameter(torch.zeros(dec))  # used when an example has no context vector (cond = -1)
+        self.init = nn.Linear(dec + 2 * hid, dec)        # initial decoder state from (context, source summary)
+        self.cell = nn.GRUCell(emb + 2 * hid, dec)       # input: previous char + previous attention context
+        self.att = nn.Linear(dec, 2 * hid, bias=False)   # bilinear attention: state W h_s
+        self.out = nn.Linear(dec + 2 * hid + dec, self.V)  # vocabulary distribution from (state, attention, context)
+        self.gate = nn.Linear(dec + 2 * hid + emb, 3)    # mixture weights: generate, copy, copy lowercased
         self.drop = nn.Dropout(dropout)
 
     # ---- tensorization ---------------------------------------------------------
     def _char_id(self, ch):
+        """Vocabulary id of a source character (UNK if unseen; the copy path uses ext ids instead)."""
         return self.vocabs.chars.get(ch, UNK)
 
     def tensorize(self, exs, device):
+        """Examples -> batch dict of padded tensors:
+          src (n, S)        task tag, character ids, tags (tags as V + id)
+          copy_ok (n, S)    True at character positions (only characters can be copied, never tags)
+          ext, ext_low      copy target id of each source position as is / lowercased (in-vocab id or ext id)
+          len, n_oov, oovs  source lengths; most ext ids in an example; per-example {char: ext id}
+          cond_idx (n,)     context-vector row or -1
+          tgt_in, tgt_out   with targets only: decoder input (BOS + target, ext ids as UNK) and output (target + EOS)
+        """
         V = self.V
         n = len(exs)
         srcs, copy_ok, ext, ext_low, oovs, tgts = [], [], [], [], [], []
         for e in exs:
             oov = {}
 
-            def ext_id(ch):
+            def ext_id(ch):  # in-vocab id, else this example's extended id for the character
                 i = self.vocabs.chars.get(ch, -1)
                 if i >= 0:
                     return i
@@ -69,17 +90,17 @@ class CharDecoder(nn.Module):
             src = prefix + [self._char_id(c) for c in chars] + suffix
             ok = [0] * len(prefix) + [1] * len(chars) + [0] * len(suffix)
             ex = [0] * len(prefix) + [ext_id(c) for c in chars] + [0] * len(suffix)
-            lows = [c.lower() if len(c.lower()) == 1 else c for c in chars]
+            lows = [c.lower() if len(c.lower()) == 1 else c for c in chars]  # keep 1:1 ('İ'.lower() is 2 chars)
             exl = [0] * len(prefix) + [ext_id(c) for c in lows] + [0] * len(suffix)
             srcs.append(src); copy_ok.append(ok); ext.append(ex); ext_low.append(exl); oovs.append(oov)
             if e.tgt is not None:
                 t = []
                 for c in e.tgt:
-                    if c == SEP_CHAR:
+                    if c == SEP_CHAR:  # MWT part boundary
                         t.append(SEP)
                     else:
                         i = self.vocabs.chars.get(c, -1)
-                        t.append(i if i >= 0 else oov.get(c, UNK))
+                        t.append(i if i >= 0 else oov.get(c, UNK))  # unseen and not in the source: unlearnable
                 tgts.append(t + [EOS])
         S = max(len(s) for s in srcs)
 
@@ -100,13 +121,16 @@ class CharDecoder(nn.Module):
 
     # ---- model -------------------------------------------------------------------
     def _encode(self, b, cond):
+        """Encode the source. cond: (rows, cond_dim) context vectors indexed by cond_idx, or None.
+        Returns h (n, S, 2*hid) encoder states, mask (n, S), c (n, dec) projected context (or null) and h0, the
+        initial decoder state."""
         src = b["src"]
         mask = src != PAD
         e = self.drop(self.src_emb(src))
         packed = nn.utils.rnn.pack_padded_sequence(e, b["len"], batch_first=True, enforce_sorted=False)
         h, _ = self.enc(packed)
         h, _ = nn.utils.rnn.pad_packed_sequence(h, batch_first=True, total_length=src.size(1))
-        summ = (h * mask.unsqueeze(-1)).sum(1) / mask.sum(1, keepdim=True)
+        summ = (h * mask.unsqueeze(-1)).sum(1) / mask.sum(1, keepdim=True)  # mean of the encoder states
         ci = b["cond_idx"]
         c = self.null_cond.expand(src.size(0), -1)
         if cond is not None and (ci >= 0).any():
@@ -116,6 +140,11 @@ class CharDecoder(nn.Module):
         return h, mask, c, h0
 
     def _step(self, y_prev, state, ctx, h, mask, b, c):
+        """One decoder step: previous char ids (n,) -> P (n, V + n_oov) output probabilities, new state, new ctx.
+
+        P = g_gen * softmax(out) on the vocabulary + g_copy * attention scattered onto the source characters' ext ids
+        + g_low * the same onto their lowercased ext ids. Copy attention is the same scores as the context attention
+        but over characters only. Examples without characters (empty src) can only generate."""
         emb = self.drop(self.tgt_emb(y_prev))
         state = self.cell(torch.cat([emb, ctx], -1), state)
         sc = torch.einsum("bd,bsd->bs", self.att(state), h)
@@ -126,6 +155,7 @@ class CharDecoder(nn.Module):
         feat = torch.cat([state, ctx], -1)
         p_gen = self.out(self.drop(torch.cat([feat, c], -1))).softmax(-1)
         g = self.gate(torch.cat([feat, emb], -1))
+        # copy gates are disabled (-inf) where there is nothing to copy
         g = g.masked_fill(torch.cat([torch.zeros_like(has_copy), ~has_copy, ~has_copy], 1), -1e9).softmax(-1)
         P = torch.zeros(p_gen.size(0), self.V + b["n_oov"], device=p_gen.device, dtype=p_gen.dtype)
         P[:, :self.V] = g[:, :1] * p_gen
@@ -134,7 +164,8 @@ class CharDecoder(nn.Module):
         return P, state, ctx
 
     def loss(self, exs, cond, reduce="mean"):
-        """Mean (or sum, reduce="sum") over examples of summed char NLL."""
+        """Teacher-forced training loss: mean (or sum, reduce="sum") over examples of the summed character NLL,
+        including EOS. cond: context-vector matrix the examples' cond indices point into. None if exs is empty."""
         if not exs:
             return None
         dev = self.null_cond.device
@@ -146,18 +177,22 @@ class CharDecoder(nn.Module):
             for t in range(b["tgt_in"].size(1)):
                 P, state, ctx = self._step(b["tgt_in"][:, t], state, ctx, h, mask, b, c)
                 y = b["tgt_out"][:, t]
+                # P is a mixture of probabilities (not logits), so log of the gathered probability; padding masked
                 lp = torch.log(P.gather(1, y.unsqueeze(1)).squeeze(1) + 1e-12)
                 nll = nll - lp * (y != PAD)
         return nll.sum() if reduce == "sum" else nll.mean()
 
     @torch.no_grad()
     def generate(self, exs, cond, max_extra=20, chunk=2048):
+        """Greedy decoding -> one string per example (MWT parts joined with SEP_CHAR). At most len(src) + max_extra
+        characters; examples are processed in chunks of `chunk` to bound memory."""
         out = []
         for i in range(0, len(exs), chunk):
             out.extend(self._generate(exs[i:i + chunk], cond, max_extra))
         return out
 
     def _generate(self, exs, cond, max_extra):
+        """generate() for one chunk: all examples step together until every one has produced EOS."""
         if not exs:
             return []
         dev = self.null_cond.device
@@ -173,12 +208,13 @@ class CharDecoder(nn.Module):
             for _ in range(max(len(e.src) for e in exs) + max_extra):
                 P, state, ctx = self._step(y, state, ctx, h, mask, b, c)
                 nxt = P.argmax(-1)
-                nxt = nxt.masked_fill(done, PAD)
+                nxt = nxt.masked_fill(done, PAD)  # finished examples emit PAD
                 outs.append(nxt)
                 done = done | (nxt == EOS)
                 if done.all():
                     break
-                y = nxt.masked_fill(nxt >= self.V, UNK)
+                y = nxt.masked_fill(nxt >= self.V, UNK)  # a copied OOV char is fed back as UNK (no embedding)
+        # ids -> strings: stop at EOS/PAD, SEP -> SEP_CHAR, ext ids -> the source character, skip other specials
         ids = torch.stack(outs, 1).tolist()
         res = []
         itos = self.vocabs.chars.itos
