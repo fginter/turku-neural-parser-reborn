@@ -12,6 +12,7 @@ cached, so you need not set anything:
   prints one line to stderr saying where it goes.
 - `udmono download fi_tdt en_ewt` fetches packs and the encoder ahead of time; after that, `HF_HUB_OFFLINE=1` runs
   without network access.
+- A Hub source can name a release: `TurkuNLP/udmono-models@ud2.18-v1` (`docs/PACKS.md`, "Hub repository").
 - To use other models, set `--models` (or `models=` in Python, or `$UDMONO_MODELS`) to a local directory, a Hub
   repo or a URL; several, comma-separated, are tried in order (`docs/PACKS.md`, "Sources").
 

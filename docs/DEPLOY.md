@@ -36,6 +36,12 @@ PY
   The card lists each training treebank's license (`meta.json`) and says that commercial users should establish
   that their use is compatible with it; some treebanks are non-commercial (CC BY-NC-SA).
 - `upload_large_folder` resumes after an interruption: rerun the same call.
+- Releases: `main` is the latest release and each release is a tag (`docs/PACKS.md`, "Hub repository"). For the
+  next release, upload its root over `main` and delete pack folders it no longer has (they would stay listed in
+  the repo, though not in its `catalog.json`), then tag it and move `DEFAULT_MODELS` in `udmono/packs.py` to the new
+  tag in the next package release.
+- Testing with a few packs first works the same way: upload a root with just those packs (its `catalog.json` lists
+  only them) and tag only once the full set is up.
 
 ## 2. Models as a URL mirror (CSC Allas)
 

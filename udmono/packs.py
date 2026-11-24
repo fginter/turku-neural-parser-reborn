@@ -24,6 +24,8 @@ import re
 import sys
 
 PACK_FORMAT = 1
+# Each package release pins one release tag (docs/PACKS.md, "Hub repository"); unpinned (main) until the first
+# tag, ud2.18-v1, exists.
 DEFAULT_MODELS = os.environ.get("UDMONO_MODELS", "TurkuNLP/udmono-models")
 STAGES = ("parse", "seg")
 log = logging.getLogger("udmono")
@@ -44,7 +46,8 @@ def _save_json(obj, path):
 # ---- sources: local directory, Hub repo or URL --------------------------------------------------------------------
 # Three kinds of model root, so that the models stay reachable if one channel goes away:
 #   local directory   /path/to/packs           read in place; catalog.json optional (built from the packs present)
-#   Hub model repo    org/name                  huggingface_hub download (the default channel)
+#   Hub model repo    org/name[@revision]       huggingface_hub download (the default channel); revision = a tag
+#                                               (one per release, e.g. ud2.18-v1), branch or commit; default main
 #   plain URL         https://host/path/ud218   a static copy of a root (Allas bucket, Rahti, any web server);
 #                                               needs catalog.json
 # Downloaded packs from either kind are cached under $UDMONO_CACHE (default ~/.cache/udmono): Hub repos in hub/,
@@ -61,6 +64,12 @@ ENCODER_DIR = "encoder"  # optional copy of the base encoder inside a root (pyth
 
 def is_url(source):
     return source.startswith(("http://", "https://"))
+
+
+def hub_ref(source):
+    """'org/name@rev' -> ('org/name', 'rev'); no '@' -> revision None (the repo's main branch)."""
+    repo, _, rev = source.partition("@")
+    return repo, rev or None
 
 
 def _announce(what, source, dest, nbytes=None):
@@ -139,13 +148,13 @@ def fetch(source, pattern, catalog=None):
     if is_url(source):
         return _fetch_url(source, pattern, catalog)
     from huggingface_hub import snapshot_download
-    cache, patterns = os.path.join(CACHE, "hub"), [pattern, pattern + "/*"]
+    (repo, rev), cache, patterns = hub_ref(source), os.path.join(CACHE, "hub"), [pattern, pattern + "/*"]
     if pattern != "catalog.json":
         try:
-            snapshot_download(source, allow_patterns=patterns, cache_dir=cache, local_files_only=True)
+            snapshot_download(repo, revision=rev, allow_patterns=patterns, cache_dir=cache, local_files_only=True)
         except Exception:  # not cached yet
             _announce(pattern, source, cache)
-    root = snapshot_download(source, allow_patterns=patterns, cache_dir=cache)
+    root = snapshot_download(repo, revision=rev, allow_patterns=patterns, cache_dir=cache)
     return os.path.join(root, pattern)
 
 

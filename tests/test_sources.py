@@ -23,6 +23,10 @@ def check(cond, msg):
     fails += not cond
 
 
+check(packs.hub_ref("TurkuNLP/udmono-models") == ("TurkuNLP/udmono-models", None)
+      and packs.hub_ref("TurkuNLP/udmono-models@ud2.18-v1") == ("TurkuNLP/udmono-models", "ud2.18-v1"),
+      "Hub source: optional @revision")
+
 # a fake root: two packs (xx_one has no segmenter), dummy weights
 root = os.path.join(tmp, "www", "ud218")
 for code, files in (("xx_one", ("parser.safetensors", "parser_config.json", "vocabs.json")),
