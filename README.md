@@ -21,22 +21,14 @@ Python, web demo, Colab, container, Space): **[docs/QUICKSTART.md](docs/QUICKSTA
 
 ## Results
 
-Raw text in, official CoNLL 2018 scorer, paired bootstrap per treebank + Wilcoxon over treebanks:
-- **vs Trankit-large, UD 2.5, 28 treebanks:** no significant loss on any tagging or parsing metric; LAS +0.88,
-  Lemmas +1.32, BLEX +1.92 on average.
-- **vs Stanza 1.15 treebank-matched models (transformer where Stanza has one), UD 2.18, all 188 treebanks**
-  (Stanza covers 182):
-  - LAS: 145 significant wins, 9 significant losses, mean +2.12 (+1.92 on the 89 treebanks where Stanza uses a
-    transformer).
-  - 7 of the 9 losses are known limitations:
-    - Coptic (2 treebanks), a script XLM-R does not cover;
-    - 5 treebanks with 18–31 training sentences, where Stanza's models cannot come from that train set alone
-      (not comparable).
-  - Without those 7: LAS +4.57, 2 significant losses (both under 1.1 LAS); Lemmas +1.72, better on 163/175.
-  - Faster on GPU on 156/182 (median 1.7×).
+UD 2.18 test sets, raw text in (the parser does its own sentence splitting and tokenization), official CoNLL 2018
+scorer, F1 averaged over all 188 treebanks:
 
-Method, per-treebank tables and limitations: [docs/EVALUATION.md](docs/EVALUATION.md). The numbers can be
-re-checked from the raw outputs with `tools/audit_eval.py` (`roihu/audit.sbatch`).
+| Tokens | Sentences | UPOS | UFeats | Lemmas | UAS | LAS | MLAS | BLEX |
+|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 99.53 | 91.05 | 93.12 | 89.23 | 92.68 | 84.30 | 79.82 | 68.13 | 72.79 |
+
+Every treebank, with its training size: **[docs/RESULTS.md](docs/RESULTS.md)**.
 
 ## Documentation
 
@@ -47,9 +39,8 @@ re-checked from the raw outputs with `tools/audit_eval.py` (`roihu/audit.sbatch`
 | [docs/DEPLOY.md](docs/DEPLOY.md) | publish models (Hub, URL mirror), package (PyPI), demo (Space, Rahti) |
 | [docs/PACKS.md](docs/PACKS.md) | model pack format, model sources (directory, Hub, URL), caching |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the models as built |
-| [docs/EVALUATION.md](docs/EVALUATION.md) | evaluation method and full results |
+| [docs/RESULTS.md](docs/RESULTS.md) | test scores for every treebank |
 | [docs/REPRODUCE.md](docs/REPRODUCE.md) | building a whole release from a UD release (Roihu, Slurm) |
-| [docs/BASELINES.md](docs/BASELINES.md) | baseline choices |
 | [DESIGN.md](DESIGN.md), [STAGE2.md](STAGE2.md) | decisions, history, findings; raw-text design notes |
 
 ## Code map

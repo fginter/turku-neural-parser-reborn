@@ -62,7 +62,7 @@ results across treebanks are comparable because of that. The options exist for d
 ## Checks before trusting a new model
 
 - The dev scores in `train.log` should rise and flatten; the last `EVAL-EMA` lines show where.
-- Step 3 prints raw-text test scores. Compare them with the published numbers (`docs/EVALUATION.md`) only for the
+- Step 3 prints raw-text test scores. Compare them with the published numbers (`docs/RESULTS.md`) only for the
   same UD version.
 - Code changes to training must pass `python tests/test_mst.py` and the overfit test
   `tests/run_tests.sh <UD_French-GSD dir>` (near 100% on 50 training sentences); on Roihu `roihu/gate.sbatch` runs

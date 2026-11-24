@@ -89,4 +89,4 @@ sbatch roihu/compare_stanza.sbatch            # STANZA_LOG=<its log>: paired boo
 ```
 
 This writes `$BASE/runs/signif/r188_{tb,default_accurate,default}/table.{md,html,tex}` and `r188.speed.md`. The
-method is in `docs/EVALUATION.md`.
+method is in `docs/internal/COMPARISON.md`.

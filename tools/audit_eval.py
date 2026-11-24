@@ -16,7 +16,7 @@ The run ends with a summary table and AUDIT PASS (no FAIL) or AUDIT FAIL. Per-tr
   D  Training inputs    D1 parser and D2 segmenter logs name only train and dev · D3 one config for all ·
                         D4 build logs: one commit, test parsed only after training · D5 where the code reads test
   E  Scores             E1-E3 rescore every output (ours test+dev, Stanza x3) and compare with the numbers used in
-                        the paper tables · E3b Stanza outputs repaired before scoring · E4 vendored vs upstream scorer · E5 EVALUATION.md table vs data ·
+                        the paper tables · E3b Stanza outputs repaired before scoring · E4 vendored vs upstream scorer · E5 COMPARISON.md table vs data ·
                         E6 Wilcoxon-block significance counts vs data
   F  Dev-test gap       F1 test - dev per treebank (training on test would push test above dev)
   G  Recipe overfit     G1 margin over Stanza on treebanks touched during development vs never touched
@@ -45,7 +45,7 @@ from multiprocessing import Pool
 BASE = os.environ.get("BASE", "/scratch/project_2000539/filip/tnpp-reborn")
 METRICS = ["Tokens", "Sentences", "Words", "UPOS", "XPOS", "UFeats", "AllTags", "Lemmas", "UAS", "LAS", "CLAS",
            "MLAS", "BLEX"]
-# not comparable (EVALUATION.md "Known limitations"): Coptic script unknown to XLM-R; 18-31 train sentences
+# not comparable (COMPARISON.md "Known limitations"): Coptic script unknown to XLM-R; 18-31 train sentences
 SEVEN = {"cop_scriptorium", "cop_bohairic", "kk_ktb", "kpv_lattice", "bxr_bdt", "lij_glt", "kmr_kurmanji"}
 STANZA_CFGS = ["tb", "default_accurate", "default"]
 BUILD_COMMIT = "6ee603e"
@@ -57,7 +57,7 @@ ap.add_argument("--logs", default=None, help="build and Stanza logs (default: $B
 ap.add_argument("--out", default=None, help="TSV output dir (default: $BASE/runs/audit/<SLURM_JOB_ID or 'local'>)")
 ap.add_argument("--upstream-scorer", help="conll18_ud_eval.py downloaded by you (not the vendored copy)")
 ap.add_argument("--ud-tgz", help="official UD 2.18 release tarball downloaded by you")
-ap.add_argument("--eval-md", help="default: <code>/docs/EVALUATION.md")
+ap.add_argument("--eval-md", help="default: <code>/docs/internal/COMPARISON.md")
 ap.add_argument("--only", nargs="*", help="restrict to these treebank codes (quick test)")
 ap.add_argument("--jobs", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", 4)))
 a = ap.parse_args()
@@ -69,7 +69,7 @@ STZ = f"{a.base}/runs/stanza-1.15"
 SIG = f"{a.base}/runs/signif"
 LOGS = a.logs or f"{a.base}/turku-neural-parser-reborn/logs"
 OUT = a.out or f"{a.base}/runs/audit/{os.environ.get('SLURM_JOB_ID', 'local')}"
-EVAL_MD = a.eval_md or f"{a.code}/docs/EVALUATION.md"
+EVAL_MD = a.eval_md or f"{a.code}/docs/internal/COMPARISON.md"
 VENDORED = f"{a.code}/udmono/conll18_ud_eval.py"
 os.makedirs(OUT, exist_ok=True)
 
@@ -568,7 +568,7 @@ def section_e(pool, upstream):
 
     # E2: rescored ours == numbers used for the tables (signif json 'a') and == build log
     check("E2", "Our numbers in the paper tables are what the official scorer gives today",
-          "rescored F1 (all 13 metrics) vs runs/signif/r188_tb/<code>.json 'a' (feeds EVALUATION.md) and vs the "
+          "rescored F1 (all 13 metrics) vs runs/signif/r188_tb/<code>.json 'a' (feeds COMPARISON.md) and vs the "
           "'RAW test' line in the build log",
           "abs difference <= 0.006 (logs and tables have 2 decimals)",
           [f"python3 -c \"import json; print(json.load(open('{p(SIG)}/r188_tb/{EX}.json'))['metrics']['LAS'])\"",
@@ -639,7 +639,7 @@ def section_e(pool, upstream):
                     nd += 1
             det.append(f"{cfg} {code}: {nd} FORMs restored")
     result("E3b", "FAIL" if bad else ("INFO" if det else "PASS"),
-           f"{len(det)} Stanza files repaired; not yet mentioned in EVALUATION.md" if det else "no repairs", bad + det)
+           f"{len(det)} Stanza files repaired; not yet mentioned in COMPARISON.md" if det else "no repairs", bad + det)
 
     # E4: vendored vs upstream
     check("E4", "The vendored scorer is the official one",
@@ -668,7 +668,7 @@ def section_e(pool, upstream):
 
 
 def section_e5():
-    check("E5", "The full per-treebank table in EVALUATION.md matches the data",
+    check("E5", "The full per-treebank table in COMPARISON.md matches the data",
           "every cell of the 'Against Stanza tb' table (value, delta, 🟢/🔴/⚪) vs runs/signif/r188_tb/<code>.json",
           "value = round(a,2), delta = round(a-b,2), mark = 🟢/🔴 iff p<0.05 with that sign, else ⚪",
           f"grep '^| {EX}' {p(EVAL_MD)}")
@@ -711,12 +711,12 @@ def section_e5():
 
 
 def section_e6():
-    check("E6", "Win/loss/significance counts in the Wilcoxon block of EVALUATION.md match the data",
+    check("E6", "Win/loss/significance counts in the Wilcoxon block of COMPARISON.md match the data",
           "per metric: sig. wins = #treebanks with p<0.05 and delta>0, sig. losses likewise, over all r188_tb jsons",
           "recount from runs/signif/r188_tb/*.json; compare with the first 'Wilcoxon signed-rank over N' block",
           f"sed -n '/Wilcoxon signed-rank over/,/^```/p' {p(EVAL_MD)} | head -16")
     if not os.path.exists(EVAL_MD) or a.only:
-        result("E6", "SKIP", "no EVALUATION.md" if not a.only else "--only given (counts need all treebanks)")
+        result("E6", "SKIP", "no COMPARISON.md" if not a.only else "--only given (counts need all treebanks)")
         return
     js = [load_json("tb", c) for c in CODES]
     js = [j for j in js if j]
@@ -920,7 +920,7 @@ def section_h(SB):
             det.append(f"   {cfg} {c}: {why[:140]}")
             rows.append([cfg, c, why])
     tsv = write_tsv("H3_stanza_missing.tsv", ["config", "code", "reason"], rows)
-    result("H3", "INFO", "compare with 'Known limitations' in EVALUATION.md; any reason not documented there "
+    result("H3", "INFO", "compare with 'Known limitations' in COMPARISON.md; any reason not documented there "
            "should be added to the paper", det, limit=60, tsv=tsv)
 
 

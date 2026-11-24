@@ -111,4 +111,4 @@ How often each guard fired is logged (`-v`).
 - **Throughput (UD 2.18 test, raw text in, model loading excluded):**
   - one GH200 GPU: about 1,500–5,500 tokens/s, depending on the language;
   - 8 Grace CPU threads: about 130–220 tokens/s.
-  - Per-treebank numbers are in `docs/EVALUATION.md`.
+  - Per-treebank speeds are in `docs/internal/COMPARISON.md`.

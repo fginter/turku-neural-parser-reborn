@@ -124,7 +124,7 @@ One recipe for every treebank, with no per-treebank tuning:
 - a LoRA adapter (r = 32) for the segmenter and one for the parser on the frozen XLM-R-large;
 - checkpoints selected on the dev set (carved from train where a treebank has no dev split; test is never used).
 
-Details are in the code repository: `docs/ARCHITECTURE.md`, `docs/REPRODUCE.md`, `docs/EVALUATION.md`.
+Details are in the code repository: `docs/ARCHITECTURE.md`, `docs/REPRODUCE.md`, `docs/RESULTS.md` (test scores per treebank).
 
 ## Citation
 
