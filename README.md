@@ -1,4 +1,4 @@
-# udmono
+# udmono: Turku Neural Parser Reborn
 
 Raw text → CoNLL-U for Universal Dependencies treebanks: sentence splitting, tokenization, multiword-token
 expansion, UPOS/XPOS/FEATS, lemmas and dependency trees. Models for all 188 UD 2.18 treebanks that have training

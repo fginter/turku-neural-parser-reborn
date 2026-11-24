@@ -1,9 +1,9 @@
 # Deploying: models, package, demo
 
 Five channels: the models on the **Hugging Face Hub** (default) and as a **URL mirror** (CSC Allas), the code on
-**PyPI**, and the web demo as a **Hugging Face Space** and on **Rahti**. Names are placeholders until the public name
-is decided: `udmono` (package, CLI), `TurkuNLP/udmono-models` (Hub repo, `DEFAULT_MODELS` in `udmono/packs.py`).
-A rename touches `pyproject.toml`, the `udmono/` directory, `DEFAULT_MODELS` and these docs.
+**PyPI**, and the web demo as a **Hugging Face Space** and on **Rahti**. The public name is `udmono`
+(package, CLI); the models go to the Hub repo `TurkuNLP/udmono-models` (`DEFAULT_MODELS` in `udmono/packs.py`;
+not created yet).
 
 ## 0. A publishable root
 
@@ -64,7 +64,7 @@ python -m twine upload dist/*
 
 - Version: `udmono/__init__.py` (`__version__`). Tag the commit (`git tag v0.1.0`).
 - `roihu/test_install.sbatch` builds the wheel and installs it in a clean venv: run it before uploading.
-- The PyPI name must be free; check https://pypi.org/project/<name>/ when the name is decided.
+- The PyPI name must be free: check https://pypi.org/project/udmono/ before the first upload.
 
 ## 4. Web demo as a Hugging Face Space
 

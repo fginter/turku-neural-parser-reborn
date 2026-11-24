@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]  # SPDX license string (PEP 639)
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "udmono"  # placeholder until the public name is decided
+name = "udmono"
 dynamic = ["version"]
 description = "Raw text to CoNLL-U for Universal Dependencies treebanks: one encoder, one adapter pack per treebank"
 readme = "README.md"
@@ -31,7 +31,7 @@ dependencies = [
 demo = ["gradio>=5"]           # udmono demo (web UI)
 
 [project.urls]
-Repository = "https://github.com/fginter/turku-neural-parser-reborn"   # placeholder until the public name/repo
+Repository = "https://github.com/fginter/turku-neural-parser-reborn"
 
 [project.scripts]
 udmono = "udmono.cli:main"

@@ -16,8 +16,8 @@ set -uo pipefail
 BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}
 SRC=${SRC:-$BASE/packs/r218}
 RELEASE=${RELEASE:-ud2.18-v1}
-NAME=${NAME:-udmono}                     # placeholder until the public name is decided
-REPO=${REPO:-TurkuNLP/udmono-models}     # placeholder
+NAME=${NAME:-udmono}
+REPO=${REPO:-TurkuNLP/udmono-models}  # not created yet
 OUT=$BASE/publish/$RELEASE
 module load python-pytorch
 source $BASE/venv/bin/activate

@@ -116,4 +116,4 @@ s3cmd sync --acl-public $ROOT/ s3://udmono/ud218-v1/
   --repo … --runs … --ud …`. The card lists per-treebank licenses and test scores, and states that every pack needs
   `FacebookAI/xlm-roberta-large`. Upload: `docs/DEPLOY.md`.
 - Versioning: one repo revision (tag) per release, e.g. `ud2.18-v1`. `meta.json` records the UD version.
-- Name: open (`udmono` is a placeholder; `DEFAULT_MODELS` in `packs.py`, override with `$UDMONO_MODELS`).
+- Default source: `DEFAULT_MODELS` in `packs.py` (`TurkuNLP/udmono-models`, not created yet); override with `$UDMONO_MODELS`.

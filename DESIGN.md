@@ -77,7 +77,7 @@
 - **Interfaces.** Python `Pipeline("fi_tdt")` / `.load()` / `treebank=` on every `parse_*`, returning a
   `Document` (list of Sentences with `.conllu`); CLI `udmono parse|list|download|demo`; web demo
   `udmono/demo.py` (Gradio, `[demo]` extra; the same app runs locally, in Colab, as an HF Space on ZeroGPU and
-  on Rahti). The package name `udmono` is a placeholder; the public name is open.
+  on Rahti). Public name `udmono` ("udmono: Turku Neural Parser Reborn"; owner decision 2026-11-24).
 - **Model sources (2026-11-23):** a pack root is a directory, a Hub repo or a plain URL (static copy, e.g. Allas);
   comma-separated roots are fallbacks; a root may carry its own base-encoder copy, so the models do not depend on
   the Hub (`docs/PACKS.md`).
