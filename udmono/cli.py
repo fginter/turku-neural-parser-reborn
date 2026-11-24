@@ -20,6 +20,10 @@ import sys
 
 from .formats import FORMATS, KEEP
 
+# Python 3.14's argparse colours help text by default; the colours (yellow on white) are unreadable on light
+# terminals, so they are off. Older Pythons do not colour and do not know the argument.
+NO_COLOR = {"color": False} if sys.version_info >= (3, 14) else {}
+
 
 def _parse(a, ap):
     """udmono parse: packs (-t CODE) or, for development, run directories (--parser/--seg)."""
@@ -96,14 +100,14 @@ def _default_models():
 
 def main(argv=None):
     """The `udmono` command: subcommands parse, list, download, demo (see the module docstring)."""
-    ap = argparse.ArgumentParser(prog="udmono", description=__doc__.split("\n")[0],
+    ap = argparse.ArgumentParser(prog="udmono", description=__doc__.split("\n")[0], **NO_COLOR,
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-    common = argparse.ArgumentParser(add_help=False)
+    common = argparse.ArgumentParser(add_help=False, **NO_COLOR)
     common.add_argument("--models", help="pack root: directory, Hub repo id or URL; comma-separated = fallbacks "
                         "(default: $UDMONO_MODELS, else the published models)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("parse", parents=[common], help="parse text into CoNLL-U")
+    p = sub.add_parser("parse", parents=[common], help="parse text into CoNLL-U", **NO_COLOR)
     p.add_argument("input", nargs="?", default="-", help="input file (default: stdin)")
     p.add_argument("-t", "--treebank", help="UD treebank code, e.g. fi_tdt (see: udmono list)")
     p.add_argument("-o", "--output", default="-", help="output file (default: stdout)")
@@ -121,14 +125,14 @@ def main(argv=None):
     p.add_argument("--seg", help=argparse.SUPPRESS)
     p.set_defaults(func=_parse)
 
-    s = sub.add_parser("list", parents=[common], help="list the available treebanks")
+    s = sub.add_parser("list", parents=[common], help="list the available treebanks", **NO_COLOR)
     s.set_defaults(func=_list)
 
-    d = sub.add_parser("download", parents=[common], help="download packs (treebank codes)")
+    d = sub.add_parser("download", parents=[common], help="download packs (treebank codes)", **NO_COLOR)
     d.add_argument("names", nargs="+")
     d.set_defaults(func=_download)
 
-    w = sub.add_parser("demo", help="web demo (needs: pip install 'udmono[demo]')")
+    w = sub.add_parser("demo", help="web demo (needs: pip install 'udmono[demo]')", **NO_COLOR)
     from .demo import add_args
     add_args(w)
     w.set_defaults(func=_demo)

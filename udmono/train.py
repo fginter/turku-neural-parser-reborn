@@ -73,7 +73,8 @@ def load_model(path, device):
 def main(argv=None):
     """Training CLI (see the module docstring): build vocabularies, train with AdamW + linear warm-up/decay and EMA,
     select the best EMA checkpoint on dev, then score the saved model on dev (and --test if given)."""
-    ap = argparse.ArgumentParser()
+    from .cli import NO_COLOR
+    ap = argparse.ArgumentParser(**NO_COLOR)
     ap.add_argument("--encoder", required=True)
     ap.add_argument("--train", required=True)
     ap.add_argument("--dev", required=True)

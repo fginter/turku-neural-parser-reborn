@@ -53,7 +53,8 @@ def parse_sentences(model, aligner, sents, batch_size=64):
 
 def main(argv=None):
     """python -m udmono.pipeline: see the module docstring."""
-    ap = argparse.ArgumentParser(prog="udmono", description=__doc__.split("\n")[0])
+    from .cli import NO_COLOR
+    ap = argparse.ArgumentParser(prog="udmono", description=__doc__.split("\n")[0], **NO_COLOR)
     ap.add_argument("--parser", required=True, help="parser model dir")
     ap.add_argument("--seg", help="segmenter model dir (needed for text and sentences input)")
     ap.add_argument("--input-format", choices=FORMATS, default="text")

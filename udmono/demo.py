@@ -27,7 +27,8 @@ def _gpu_decorator():
         return lambda f: f
 
 EXAMPLES = {
-    "fi": "Turun yliopistossa kehitetty jäsennin analysoi tekstin. Se tunnistaa lauseet, sanat ja niiden suhteet!",
+    "fi": "Tämä ohjelma on kehitetty Turun yliopistossa. Se jakaa tekstin lauseiksi ja sanoiksi ja etsii niiden "
+          "suhteet.",
     "en": "The parser was developed in Turku. It splits raw text into sentences and words, and finds their relations.",
     "fr": "Le parseur a été développé à Turku. Il découpe le texte en phrases et en mots, puis les analyse.",
     "de": "Der Parser wurde in Turku entwickelt. Er zerlegt Rohtext in Sätze und Wörter und analysiert sie.",
@@ -147,7 +148,8 @@ def run(a):
 
 def main(argv=None):
     """python -m udmono.demo (also used by space/app.py)."""
-    ap = argparse.ArgumentParser(prog="udmono demo", description="UD parser web demo")
+    from .cli import NO_COLOR
+    ap = argparse.ArgumentParser(prog="udmono demo", description="UD parser web demo", **NO_COLOR)
     add_args(ap)
     run(ap.parse_args(argv))
 

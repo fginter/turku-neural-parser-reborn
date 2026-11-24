@@ -464,18 +464,20 @@ def export(parser_dir, seg_dir, ud_dir, ud_version, out_root):
 
 def main(argv=None):
     """python -m udmono.packs {export, catalog, add-encoder}: see the module docstring."""
-    ap = argparse.ArgumentParser(prog="python -m udmono.packs")
+    from .cli import NO_COLOR
+    ap = argparse.ArgumentParser(prog="python -m udmono.packs", **NO_COLOR)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    e = sub.add_parser("export", help="training run dirs -> pack")
+    e = sub.add_parser("export", help="training run dirs -> pack", **NO_COLOR)
     e.add_argument("--parser", required=True)
     e.add_argument("--seg")
     e.add_argument("--ud-dir", required=True, help="the treebank's UD directory (code, language, license, train size)")
     e.add_argument("--ud-version", required=True)
     e.add_argument("--out", required=True, help="pack root; the pack goes to OUT/<code>")
-    c = sub.add_parser("catalog", help="(re)write ROOT/catalog.json from the packs in ROOT")
+    c = sub.add_parser("catalog", help="(re)write ROOT/catalog.json from the packs in ROOT", **NO_COLOR)
     c.add_argument("root")
     c.add_argument("--checksums", action="store_true", help="list files with sha256 (needed to serve ROOT by URL)")
-    en = sub.add_parser("add-encoder", help="save a copy of the base encoder in ROOT/encoder (Hub-free roots)")
+    en = sub.add_parser("add-encoder", help="save a copy of the base encoder in ROOT/encoder (Hub-free roots)",
+                        **NO_COLOR)
     en.add_argument("root")
     en.add_argument("--encoder", default="FacebookAI/xlm-roberta-large")
     a = ap.parse_args(argv)
