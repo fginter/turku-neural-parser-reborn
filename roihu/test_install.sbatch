@@ -10,14 +10,18 @@
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%j.out
 # What a new user does, from a built wheel, in a clean venv, outside the repository. Prints INSTALL PASS / FAIL.
 #  1. build sdist + wheel (python -m build); list the wheel
-#  2. clean venv (no system site packages): pip install the wheel with [demo]; torch etc. come from PyPI
+#  2a. clean venv (no system site packages): pip install the wheel with [demo], torch etc. from PyPI; parse fi_tdt
+#      test on CPU (fp32). CPU only: this venv's python is the python-pytorch module's wrapper, which runs inside
+#      CSC's PyTorch container, and PyPI torch's own cuDNN fails to load there (job 3370607); not a udmono problem
+#  2b. Roihu venv as in docs/QUICKSTART.md (module + --system-site-packages, module torch); steps 3-8 run in it
 #  3. CLI on a local root (fi_tdt, en_ewt): list, parse from stdin, --gold on fi_tdt test text vs the release output
 #  4. URL root with its own encoder copy, served over HTTP, Hub disabled: output identical to the local root;
 #     a broken first root falls back to the URL
 #  5. udmono download into an empty HF cache, then parse with HF_HUB_OFFLINE=1: identical
 #  6. Python API: unload/reload gives identical output; unloading the only treebank is a clear error
 #  7. web demo: udmono demo starts, gradio_client gets CoNLL-U back
-#  8. CPU (fp32) vs GPU (bf16) on fi_tdt test: score difference (what Colab T4 / CPU users get)
+#  8. GPU (bf16, step 3) vs CPU (fp32, step 2a) on fi_tdt test: differing word lines (what Colab T4 / CPU users get)
+# Comparisons pass only if both files contain sentences (job 3370607 "passed" two empty files).
 # Run from another checkout: sbatch --chdir=<checkout> roihu/test_install.sbatch
 set -uo pipefail
 BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}
@@ -31,7 +35,10 @@ export HF_HOME=$BASE/hf_cache TOKENIZERS_PARALLELISM=false GRADIO_ANALYTICS_ENAB
 echo "=== $(git rev-parse --abbrev-ref HEAD) $(git rev-parse --short HEAD) node=$(hostname) start=$(date '+%F %T') out=$T"
 ok=1
 fail() { echo "FAIL: $*"; ok=0; }
-same() { if cmp -s "$1" "$2"; then echo "PASS  $3"; else fail "$3 ($1 vs $2 differ)"; fi; }
+same() {
+  if ! grep -q "^1	" "$1" 2>/dev/null || ! grep -q "^1	" "$2" 2>/dev/null; then fail "$3 (no sentences in $1 or $2)"
+  elif cmp -s "$1" "$2"; then echo "PASS  $3"; else fail "$3 ($1 vs $2 differ)"; fi
+}
 
 echo "--- 1. build"
 python -m venv $T/buildenv && $T/buildenv/bin/pip install -q -U pip build \
@@ -39,18 +46,31 @@ python -m venv $T/buildenv && $T/buildenv/bin/pip install -q -U pip build \
 WHL=$(ls $T/dist/*.whl 2>/dev/null | head -1)
 [ -n "$WHL" ] && python -m zipfile -l $WHL
 
-echo "--- 2. clean venv + pip install"
-python -m venv $T/venv && $T/venv/bin/pip install -q -U pip && $T/venv/bin/pip install -q "$WHL[demo]" \
-  > $T/install.log 2>&1 || fail "pip install (see $T/install.log)"
+echo "--- 2a. clean venv, PyPI torch, CPU"
+P=$T/venv_pypi
+python -m venv $P && $P/bin/pip install -q -U pip && $P/bin/pip install -q "$WHL[demo]" \
+  > $T/install_pypi.log 2>&1 || fail "pip install, clean venv (see $T/install_pypi.log)"
+(cd $T && $P/bin/python -c "import udmono, torch, transformers, peft
+print('udmono', udmono.__version__, udmono.__file__)
+print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__)")
+$P/bin/pip list 2>/dev/null | wc -l | sed 's/^/installed packages: /'
+mkdir -p $T/root && ln -sfn $BASE/packs/r218/fi_tdt $BASE/packs/r218/en_ewt $T/root/
+(cd $T && CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK $P/bin/udmono parse --models $T/root -t fi_tdt \
+  --device cpu -v $UD/UD_Finnish-TDT/fi_tdt-ud-test.txt -o $T/fi_test.cpu.conllu \
+  --gold $UD/UD_Finnish-TDT/fi_tdt-ud-test.conllu 2> $T/fi_test.cpu.log) || fail "cpu parse, clean venv"
+grep -E "^(TIME|RAW)" $T/fi_test.cpu.log
+grep -q "^1	" $T/fi_test.cpu.conllu 2>/dev/null && echo "PASS  clean venv parses on CPU" || fail "clean venv: no CPU output"
+
+echo "--- 2b. Roihu venv (module torch, --system-site-packages)"
+python -m venv --system-site-packages $T/venv && $T/venv/bin/pip install -q "$WHL[demo]" \
+  > $T/install.log 2>&1 || fail "pip install, Roihu venv (see $T/install.log)"
 source $T/venv/bin/activate
 cd $T  # imports must come from the installed package, not the checkout
 python -c "import udmono, torch, transformers, peft
 print('udmono', udmono.__version__, udmono.__file__)
 print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'transformers', transformers.__version__, 'peft', peft.__version__)"
-pip list 2>/dev/null | wc -l | sed 's/^/installed packages: /'
 
 echo "--- 3. CLI, local root"
-mkdir -p $T/root && ln -sfn $BASE/packs/r218/fi_tdt $BASE/packs/r218/en_ewt $T/root/
 udmono list --models $T/root || fail "udmono list"
 echo "Tämä on testi. Toinen lause tulee tässä." | udmono parse --models $T/root -t fi_tdt > $T/fi.local.conllu \
   && grep -c "^1	" $T/fi.local.conllu | sed 's/^/stdin sentences: /' || fail "parse stdin"
@@ -115,15 +135,12 @@ print("PASS  demo returns CoNLL-U")
 EOF
 kill $DEMO
 
-echo "--- 8. CPU fp32 vs GPU bf16 (fi_tdt test)"
-OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK udmono parse --models $T/root -t fi_tdt --device cpu -v \
-  $UD/UD_Finnish-TDT/fi_tdt-ud-test.txt -o $T/fi_test.cpu.conllu --gold $UD/UD_Finnish-TDT/fi_tdt-ud-test.conllu \
-  2> $T/fi_test.cpu.log || fail "cpu parse"
-grep -E "^(TIME|RAW)" $T/fi_test.cpu.log
-python - $T/fi_test.gpu.conllu $T/fi_test.cpu.conllu <<'EOF'
+echo "--- 8. GPU bf16 (step 3) vs CPU fp32 (step 2a), fi_tdt test"
+python - $T/fi_test.gpu.conllu $T/fi_test.cpu.conllu <<'EOF' || fail "GPU vs CPU comparison"
 import sys
 a, b = (open(p, encoding="utf-8").read().splitlines() for p in sys.argv[1:])
 w = [(x, y) for x, y in zip(a, b) if x[:1].isdigit() and y[:1].isdigit()]
+assert w, "no word lines"
 diff = sum(x != y for x, y in w)
 print(f"word lines differing GPU bf16 vs CPU fp32: {diff}/{len(w)} (same line count: {len(a) == len(b)})")
 EOF

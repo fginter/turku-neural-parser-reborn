@@ -189,3 +189,8 @@
   byte-identical (en_ewt, fi_tdt, cs_pdtc test, ar_padt dev with an empty node inside an MWT;
   `tests/test_conllu.py`). We don't predict the enhanced graph, so parse output keeps them only with `--keep deps`
   and an aligned word split (`words,deps`). Otherwise they are dropped with a warning.
+- **PyPI torch in a venv on the python-pytorch module fails on GPU (2026-11-24, job 3370607).** The module's `python`
+  is a wrapper that runs inside CSC's PyTorch container. A venv without `--system-site-packages` gets torch 2.15 from
+  PyPI with its own cuDNN 9.26, whose `libcudnn_engines_runtime_compiled` does not load in that container: every
+  GPU forward pass dies in `scaled_dot_product_attention` with `CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED`. CPU works.
+  On Roihu use `--system-site-packages` (module torch); `roihu/test_install.sbatch` tests PyPI torch on CPU only.

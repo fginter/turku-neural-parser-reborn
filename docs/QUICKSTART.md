@@ -24,7 +24,8 @@ Python ≥ 3.10. A GPU helps (2–5k tokens/s on a GH200) but is not needed (8 C
 
 On **Roihu**: `module load python-pytorch`, then `python -m venv --system-site-packages venv && source
 venv/bin/activate` and the `pip install` above (torch comes from the module). Use a GPU node via Slurm for big
-jobs; a login node is fine for a few sentences.
+jobs; a login node is fine for a few sentences. Keep `--system-site-packages`: without it pip installs its own torch, whose cuDNN
+does not load inside the module's container, and every GPU parse fails with `CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED`.
 
 ## 2. Command line
 
