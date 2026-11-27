@@ -2,6 +2,9 @@
 
   udmono parse -t fi_tdt [input.txt] [-o output.conllu]      raw text -> CoNLL-U (stdin/stdout by default)
   udmono parse -t fi_tdt -f conllu --keep misc,words < in.conllu
+  udmono parse -t fi_tdt a.txt b.txt.gz --outdir out         several files, models loaded once:
+                                                             out/a_parsed.conllu, out/b_parsed.conllu.gz (no --outdir:
+                                                             next to each input)
   udmono list                                                treebanks available in the model source
   udmono download fi_tdt en_ewt                              fetch packs ahead of time (e.g. before going offline)
   udmono demo [--preload fi_tdt en_ewt] [--share]            web demo (pip install 'udmono[demo]')
@@ -18,6 +21,7 @@ Input of any size is parsed and written piece by piece (about 200k characters ea
 possible): memory stays flat and output appears as it goes; a progress bar goes to stderr if it is a terminal.
 """
 import argparse
+import os
 import sys
 
 from .formats import CHUNK_CHARS, FORMATS, KEEP
@@ -30,7 +34,7 @@ NO_COLOR = {"color": False} if sys.version_info >= (3, 14) else {}
 def _parse(a, ap):
     """udmono parse: packs (-t CODE) or, for development, run directories (--parser/--seg)."""
     from .api import Pipeline
-    from .pipeline import read_text, run
+    from .pipeline import output_path, read_text, run
     keep = [k for k in a.keep.split(",") if k]
     if set(keep) - set(KEEP):
         ap.error(f"--keep: unknown {sorted(set(keep) - set(KEEP))}; choose from {','.join(KEEP)}")
@@ -46,9 +50,33 @@ def _parse(a, ap):
             ap.error(e.args[0])
     else:
         ap.error("-t/--treebank is required")
-    text = read_text(a.input, a.encoding_errors)
-    run(p, text, a.input_format, keep, a.comment_lines, a.output, a.gold, verbose=a.verbose or bool(a.gold),
-        error=ap.error, chunk_chars=a.chunk_chars)
+    inputs = a.input or ["-"]
+    batch = len(inputs) > 1 or a.outdir is not None
+    if batch:
+        if a.output != "-":
+            ap.error("-o/--output takes one input; with several inputs (or --outdir) each FILE is written to "
+                     "FILE_parsed.conllu (next to it, or in --outdir)")
+        if a.gold:
+            ap.error("--gold takes one input")
+        if "-" in inputs:
+            ap.error("stdin ('-') cannot be one of several inputs; give file names")
+        outs = [output_path(f, a.outdir) for f in inputs]
+        if len(set(outs)) < len(outs):
+            dup = sorted({o for o in outs if outs.count(o) > 1})
+            ap.error(f"several inputs would be written to the same file: {', '.join(dup)}")
+        missing = [f for f in inputs if not os.path.isfile(f)]
+        if missing:  # check all names before loading models and parsing for hours
+            ap.error(f"no such file: {', '.join(missing)}")
+        if a.outdir:
+            os.makedirs(a.outdir, exist_ok=True)
+    else:
+        outs = [a.output]
+    for k, (f, out) in enumerate(zip(inputs, outs)):
+        if batch:
+            print(f"udmono: [{k + 1}/{len(inputs)}] {f} -> {out}", file=sys.stderr)
+        run(p, read_text(f, a.encoding_errors), a.input_format, keep, a.comment_lines, out, a.gold,
+            verbose=a.verbose or bool(a.gold), error=ap.error, chunk_chars=a.chunk_chars,
+            desc=os.path.basename(f) if batch else "udmono", part=batch)
 
 
 def _list(a, ap):
@@ -110,9 +138,11 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("parse", parents=[common], help="parse text into CoNLL-U", **NO_COLOR)
-    p.add_argument("input", nargs="?", default="-", help="input file (default: stdin)")
+    p.add_argument("input", nargs="*", help="input file(s) (default: stdin); .gz is read gunzipped. Several files "
+                   "(or --outdir): each FILE is written to FILE_parsed.conllu(.gz), the models are loaded once")
     p.add_argument("-t", "--treebank", help="UD treebank code, e.g. fi_tdt (see: udmono list)")
-    p.add_argument("-o", "--output", default="-", help="output file (default: stdout)")
+    p.add_argument("-o", "--output", default="-", help="output file for one input (default: stdout; .gz: gzipped)")
+    p.add_argument("--outdir", help="write FILE_parsed.conllu(.gz) for each input here (default: next to the input)")
     p.add_argument("-f", "--input-format", choices=FORMATS, default="text")
     p.add_argument("--keep", default="misc", help=f"conllu input: columns copied from the input ({','.join(KEEP)}); empty nodes are kept with words,deps")
     p.add_argument("--comment-lines", action="store_true",

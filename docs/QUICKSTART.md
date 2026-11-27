@@ -45,6 +45,7 @@ udmono parse -t en_ewt -f sentences lines.txt                           # one se
 udmono parse -t en_ewt -f tokenized tokens.txt                          # one sentence per line, space-separated tokens
 udmono parse -t en_ewt -f conllu --keep misc,upos in.conllu             # re-annotate CoNLL-U, keep chosen columns
 udmono parse -t fi_tdt test.txt -o out.conllu --gold test.conllu        # also score with the official CoNLL 2018 script
+udmono parse -t fi_tdt *.txt *.txt.gz --outdir parsed/                  # many files, models loaded once (see below)
 udmono list                                                             # available treebanks, license, train size
 udmono download fi_tdt en_ewt                                           # fetch ahead (then works offline)
 ```
@@ -57,6 +58,9 @@ udmono download fi_tdt en_ewt                                           # fetch 
 - Input of any size (a whole book) streams: it is parsed and written in pieces of about 200k characters
   (`--chunk-chars`), cut at blank lines where possible, so memory stays flat and the output grows as it runs. A
   progress bar goes to stderr when it is a terminal.
+- Several input files (or `--outdir`): each `FILE.txt` is written to `FILE_parsed.conllu`, next to it or in
+  `--outdir`; `.gz` inputs are read gunzipped and give `FILE_parsed.conllu.gz`. A file being written is named
+  `….part` until it is complete. `-o out.conllu.gz` gzips a single output too.
 
 ## 3. Python
 

@@ -15,6 +15,8 @@ release build used for the raw-text evaluation (roihu/release218.sbatch, its "TI
 published speed and scores). Users run packs through `udmono parse` (cli.py), which shares run() below.
 """
 import argparse
+import gzip
+import os
 import sys
 import time
 
@@ -29,9 +31,13 @@ from .train import METRICS
 
 
 def read_text(path, errors="strict"):
-    """Read UTF-8 input ('-' = stdin). strict: exit with the byte offset of the first invalid sequence; replace:
-    U+FFFD per bad byte, with a warning giving the count."""
-    data = sys.stdin.buffer.read() if path == "-" else open(path, "rb").read()
+    """Read UTF-8 input ('-' = stdin; a path ending in .gz is gunzipped). strict: exit with the byte offset of the
+    first invalid sequence; replace: U+FFFD per bad byte, with a warning giving the count."""
+    if path == "-":
+        data = sys.stdin.buffer.read()
+    else:
+        with (gzip.open if path.endswith(".gz") else open)(path, "rb") as f:
+            data = f.read()
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError as e:
@@ -78,11 +84,31 @@ def main(argv=None):
         a.output, a.gold, error=ap.error, chunk_chars=a.chunk_chars)
 
 
-def run(p, text, fmt, keep, comment_lines, output, gold=None, verbose=True, error=sys.exit, chunk_chars=CHUNK_CHARS):
+def output_path(path, outdir=None):
+    """Batch mode output name: dir/book.txt -> dir/book_parsed.conllu (in outdir if given); book.txt.gz ->
+    book_parsed.conllu.gz."""
+    gz = path.endswith(".gz")
+    stem = os.path.splitext(os.path.basename(path[:-3] if gz else path))[0]
+    return os.path.join(outdir or os.path.dirname(path), stem + "_parsed.conllu" + (".gz" if gz else ""))
+
+
+def _open_out(output):
+    """Output file ('-' = stdout); a path ending in .gz is gzipped."""
+    if output == "-":
+        return sys.stdout
+    if output.endswith(".gz"):
+        return gzip.open(output, "wt", encoding="utf-8")
+    return open(output, "w", encoding="utf-8")
+
+
+def run(p, text, fmt, keep, comment_lines, output, gold=None, verbose=True, error=sys.exit, chunk_chars=CHUNK_CHARS,
+        desc="udmono", part=False):
     """Parse `text` in input format `fmt` with Pipeline p, write CoNLL-U to output ('-' = stdout); verbose: counts and
     timing (excluding model loading) to stderr; gold: also score against this CoNLL-U (needs an output file).
     Streams: the input is parsed in pieces of about chunk_chars characters (Pipeline.stream), each written as soon as
-    it is parsed, so memory does not grow with the input; a progress bar goes to stderr if it is a terminal."""
+    it is parsed, so memory does not grow with the input; a progress bar (labelled desc) goes to stderr if it is a
+    terminal. An output path ending in .gz is gzipped. part: write to output + ".part" and rename it when complete
+    (batch mode: an interrupted run leaves no complete-looking file)."""
     from tqdm import tqdm
     if gold and output == "-":
         error("--gold needs --output FILE")
@@ -93,10 +119,11 @@ def run(p, text, fmt, keep, comment_lines, output, gold=None, verbose=True, erro
     if fmt in ("text", "sentences"):
         p.segmenter()
     t1 = time.time()
-    f = sys.stdout if output == "-" else open(output, "w", encoding="utf-8")
+    target = output + ".part" if part and output != "-" else output
+    f = _open_out(target)
     n_sent = n_tok = 0
     # disable=None: the bar is shown only when stderr is a terminal (not in logs or pipes)
-    with tqdm(total=len(text), unit="char", unit_scale=True, disable=None, file=sys.stderr, desc="udmono",
+    with tqdm(total=len(text), unit="char", unit_scale=True, disable=None, file=sys.stderr, desc=desc,
               dynamic_ncols=True) as bar:
         for n_chars, doc in p._pieces(text, fmt, comment_lines, keep, chunk_chars=chunk_chars):
             write_conllu(doc, f)
@@ -107,6 +134,8 @@ def run(p, text, fmt, keep, comment_lines, output, gold=None, verbose=True, erro
             bar.set_postfix(sents=n_sent, refresh=False)
     if f is not sys.stdout:
         f.close()
+        if target != output:
+            os.replace(target, output)
     if p.device.type == "cuda":  # GPU work is asynchronous: wait for it before taking the time
         torch.cuda.synchronize()
     t2 = time.time()
@@ -115,7 +144,8 @@ def run(p, text, fmt, keep, comment_lines, output, gold=None, verbose=True, erro
         print(f"TIME load={t1 - t0:.1f}s | parse={t2 - t1:.1f}s ({n_tok / max(t2 - t1, 1e-9):.0f} tok/s, "
               f"{len(text) / max(t2 - t1, 1e-9):.0f} chars/s)", file=sys.stderr)
     if gold:
-        r = ude.evaluate(ude.load_conllu_file(gold), ude.load_conllu_file(output))
+        r = ude.evaluate(*(ude.load_conllu((gzip.open if f.endswith('.gz') else open)(f, 'rt', encoding='utf-8'))
+                           for f in (gold, output)))
         m = {k: 100 * r[k].f1 for k in ["Sentences"] + METRICS}
         # sel = mean of LAS, MLAS and BLEX: the single number used for checkpoint selection in training
         print("RAW " + " ".join(f"{k}={m[k]:.2f}" for k in ["Sentences"] + METRICS)

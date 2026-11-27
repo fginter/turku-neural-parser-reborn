@@ -159,5 +159,37 @@ outs = read_conllu(out_path) if r.returncode == 0 else []
 ok("cli stream: --chunk-chars, -o, --gold", r.returncode == 0 and len(outs) > 1000 and "RAW " in r.stderr.decode(),
    r.stderr.decode()[-300:].replace("\n", " | "))
 
+# 7) CLI batch mode: several files, one model load; FILE -> FILE_parsed.conllu(.gz), in --outdir or next to FILE
+import gzip
+import shutil
+import tempfile
+tmp = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
+open(f"{tmp}/a.txt", "w", encoding="utf-8").write("Kissa istuu. Koira haukkuu.\n")
+with gzip.open(f"{tmp}/b.txt.gz", "wt", encoding="utf-8") as f:
+    f.write(dev_txt[:5000])
+cli = [sys.executable, "-m", "udmono", "parse", "--parser", a.parser, "--seg", a.seg]
+r = subprocess.run(cli + [f"{tmp}/a.txt", f"{tmp}/b.txt.gz", "--outdir", f"{tmp}/out", "--chunk-chars", "2000"],
+                   capture_output=True)
+names = sorted(os.listdir(f"{tmp}/out")) if os.path.isdir(f"{tmp}/out") else []
+ok("cli batch: --outdir names", r.returncode == 0 and names == ["a_parsed.conllu", "b_parsed.conllu.gz"],
+   f"rc={r.returncode} {names} " + r.stderr.decode()[-300:].replace("\n", " | "))
+if names == ["a_parsed.conllu", "b_parsed.conllu.gz"]:
+    got_b = read_conllu(io.StringIO(gzip.open(f"{tmp}/out/b_parsed.conllu.gz", "rt", encoding="utf-8").read()))
+    ok("cli batch: .gz in -> .gz out, all text", "".join(nows(t.form) for s in got_b for t in s.tokens)
+       == nows(dev_txt[:5000]))
+    ok("cli batch: plain file", len(read_conllu(f"{tmp}/out/a_parsed.conllu")) == 2)
+r = subprocess.run(cli + [f"{tmp}/a.txt", f"{tmp}/b.txt.gz"], capture_output=True)
+ok("cli batch: next to the inputs", r.returncode == 0 and os.path.isfile(f"{tmp}/a_parsed.conllu")
+   and os.path.isfile(f"{tmp}/b_parsed.conllu.gz") and not any(n.endswith(".part") for n in os.listdir(tmp)))
+r = subprocess.run(cli + [f"{tmp}/a.txt", "-o", f"{tmp}/single.conllu.gz"], capture_output=True)
+ok("cli: -o FILE.gz is gzipped", r.returncode == 0 and len(read_conllu(io.StringIO(
+    gzip.open(f"{tmp}/single.conllu.gz", "rt", encoding="utf-8").read()))) == 2)
+for bad, why in (([f"{tmp}/a.txt", f"{tmp}/b.txt.gz", "-o", "x"], "-o with several inputs"),
+                 ([f"{tmp}/a.txt", f"{tmp}/missing.txt"], "missing input"),
+                 ([f"{tmp}/a.txt", f"{tmp}/out/../a.txt", "--outdir", f"{tmp}/o2"], "two inputs, one output name")):
+    r = subprocess.run(cli + bad, capture_output=True)
+    ok(f"cli batch: usage error: {why}", r.returncode == 2, r.stderr.decode()[-200:])
+shutil.rmtree(tmp)
+
 print(f"\n{'ALL PASS' if not fails else 'FAILED: ' + ', '.join(fails)}")
 sys.exit(1 if fails else 0)
