@@ -24,7 +24,7 @@ language:
 
 # {{name}} models (UD {{ud}})
 
-Models for **{{name}}**: raw text in, CoNLL-U out. One model per Universal Dependencies treebank does sentence
+Models for the **{{name}}** parser: raw text in, CoNLL-U out. One model per Universal Dependencies treebank does sentence
 splitting, tokenization, multiword-token expansion, UPOS/XPOS/FEATS, lemmas and dependency trees.
 
 - {{n_treebanks}} treebanks, {{n_languages}} languages, UD {{ud}}.
@@ -54,23 +54,23 @@ and the [UD website](https://universaldependencies.org/) for what each treebank 
 ## Treebanks and test scores
 
 The scores are on the UD {{ud}} test sets, with raw text in: the model does its own sentence splitting and
-tokenization. Scored with the official CoNLL 2018 evaluation script (F1).
+tokenization. Scored with the official CoNLL 2018 evaluation script.
 
 {{table}}
 
 ## Licenses
 
-The models are released under the Apache License 2.0. Our position is that a trained model does not inherit the
+The models are released under the Apache License 2.0. In our jurisdiction, a trained model does not inherit the
 license of its training data. Each pack is trained on one UD treebank, and the treebanks come under various licenses
 (the Treebank license column, from each treebank's README), some of them non-commercial (CC BY-NC-*). If you use
 the models commercially, establish for yourself that your use is compatible with the license of the treebank the
-model was trained on. The base encoder (`FacebookAI/xlm-roberta-large`) is MIT-licensed.
+model was trained on in your jurisdiction. The base encoder (`FacebookAI/xlm-roberta-large`) is MIT-licensed.
 
 ## Training
 
 One recipe for every treebank, with no per-treebank tuning:
 - a LoRA adapter (r = 32) for the segmenter and one for the parser on the frozen XLM-R-large;
-- checkpoints selected on the dev set (carved from train where a treebank has no dev split; test is never used).
+- checkpoints selected on the dev set (carved from train where a treebank has no dev split).
 
 Details are in the code repository: `docs/ARCHITECTURE.md`, `docs/REPRODUCE.md`, `docs/RESULTS.md` (test scores per treebank).
 
