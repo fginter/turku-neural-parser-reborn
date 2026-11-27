@@ -92,11 +92,11 @@ def output_path(path, outdir=None):
     return os.path.join(outdir or os.path.dirname(path), stem + "_parsed.conllu" + (".gz" if gz else ""))
 
 
-def _open_out(output):
-    """Output file ('-' = stdout); a path ending in .gz is gzipped."""
+def _open_out(output, gz=None):
+    """Output file ('-' = stdout); gzipped if gz, default: if the path ends in .gz."""
     if output == "-":
         return sys.stdout
-    if output.endswith(".gz"):
+    if output.endswith(".gz") if gz is None else gz:
         return gzip.open(output, "wt", encoding="utf-8")
     return open(output, "w", encoding="utf-8")
 
@@ -120,7 +120,7 @@ def run(p, text, fmt, keep, comment_lines, output, gold=None, verbose=True, erro
         p.segmenter()
     t1 = time.time()
     target = output + ".part" if part and output != "-" else output
-    f = _open_out(target)
+    f = _open_out(target, gz=output.endswith(".gz"))  # by the final name: X.gz.part is gzipped too
     n_sent = n_tok = 0
     # disable=None: the bar is shown only when stderr is a terminal (not in logs or pipes)
     with tqdm(total=len(text), unit="char", unit_scale=True, disable=None, file=sys.stderr, desc=desc,

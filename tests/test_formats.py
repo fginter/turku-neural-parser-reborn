@@ -173,17 +173,27 @@ r = subprocess.run(cli + [f"{tmp}/a.txt", f"{tmp}/b.txt.gz", "--outdir", f"{tmp}
 names = sorted(os.listdir(f"{tmp}/out")) if os.path.isdir(f"{tmp}/out") else []
 ok("cli batch: --outdir names", r.returncode == 0 and names == ["a_parsed.conllu", "b_parsed.conllu.gz"],
    f"rc={r.returncode} {names} " + r.stderr.decode()[-300:].replace("\n", " | "))
+def gunzip(path):
+    """Text of a gzipped file, or None if it is not gzipped."""
+    try:
+        return gzip.open(path, "rt", encoding="utf-8").read()
+    except OSError:
+        return None
+
+
 if names == ["a_parsed.conllu", "b_parsed.conllu.gz"]:
-    got_b = read_conllu(io.StringIO(gzip.open(f"{tmp}/out/b_parsed.conllu.gz", "rt", encoding="utf-8").read()))
-    ok("cli batch: .gz in -> .gz out, all text", "".join(nows(t.form) for s in got_b for t in s.tokens)
+    txt_b = gunzip(f"{tmp}/out/b_parsed.conllu.gz")
+    ok("cli batch: .gz in -> .gz out", txt_b is not None)
+    got_b = read_conllu(io.StringIO(txt_b or ""))
+    ok("cli batch: .gz output has all text", "".join(nows(t.form) for s in got_b for t in s.tokens)
        == nows(dev_txt[:5000]))
     ok("cli batch: plain file", len(read_conllu(f"{tmp}/out/a_parsed.conllu")) == 2)
 r = subprocess.run(cli + [f"{tmp}/a.txt", f"{tmp}/b.txt.gz"], capture_output=True)
 ok("cli batch: next to the inputs", r.returncode == 0 and os.path.isfile(f"{tmp}/a_parsed.conllu")
    and os.path.isfile(f"{tmp}/b_parsed.conllu.gz") and not any(n.endswith(".part") for n in os.listdir(tmp)))
 r = subprocess.run(cli + [f"{tmp}/a.txt", "-o", f"{tmp}/single.conllu.gz"], capture_output=True)
-ok("cli: -o FILE.gz is gzipped", r.returncode == 0 and len(read_conllu(io.StringIO(
-    gzip.open(f"{tmp}/single.conllu.gz", "rt", encoding="utf-8").read()))) == 2)
+single = gunzip(f"{tmp}/single.conllu.gz") if r.returncode == 0 else None
+ok("cli: -o FILE.gz is gzipped", single is not None and len(read_conllu(io.StringIO(single))) == 2)
 for bad, why in (([f"{tmp}/a.txt", f"{tmp}/b.txt.gz", "-o", "x"], "-o with several inputs"),
                  ([f"{tmp}/a.txt", f"{tmp}/missing.txt"], "missing input"),
                  ([f"{tmp}/a.txt", f"{tmp}/out/../a.txt", "--outdir", f"{tmp}/o2"], "two inputs, one output name")):
