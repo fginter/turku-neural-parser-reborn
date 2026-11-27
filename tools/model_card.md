@@ -54,7 +54,7 @@ and the [UD website](https://universaldependencies.org/) for what each treebank 
 ## Treebanks and test scores
 
 The scores are on the UD {{ud}} test sets, with raw text in: the model does its own sentence splitting and
-tokenization. Scored with the official CoNLL 2018 evaluation script.
+tokenization. Scored with the official CoNLL 2018 evaluation script (F1).
 
 {{table}}
 
