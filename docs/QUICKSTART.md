@@ -54,6 +54,9 @@ udmono download fi_tdt en_ewt                                           # fetch 
 - The output is byte-faithful: `# text` and token forms are exactly the input characters.
 - Invalid UTF-8 stops with the byte offset; `--encoding-errors replace` substitutes U+FFFD instead.
 - `--device cpu` forces CPU; `--batch-size` trades memory for speed (default 64).
+- Input of any size (a whole book) streams: it is parsed and written in pieces of about 200k characters
+  (`--chunk-chars`), cut at blank lines where possible, so memory stays flat and the output grows as it runs. A
+  progress bar goes to stderr when it is a terminal.
 
 ## 3. Python
 
@@ -69,6 +72,9 @@ for sent in doc:
 nlp.parse_sentences(["One sentence.", "Another one"], treebank="en_ewt")
 nlp.parse_tokenized([["Already", "tokenized", "."]], treebank="en_ewt")
 nlp.parse_conllu(open("in.conllu").read(), keep=("misc", "upos"), treebank="en_ewt")
+with open("book.conllu", "w") as f:                # large input: one Document per ~200k-char piece, memory flat
+    for part in nlp.stream(open("book.txt").read(), treebank="fi_tdt"):  # input_format="sentences", "conllu", ...
+        f.write(part.conllu)
 nlp.unload("en_ewt")                               # free memory in long-running services
 ```
 

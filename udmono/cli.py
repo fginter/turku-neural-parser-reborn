@@ -14,11 +14,13 @@ $UDMONO_MODELS, else the published models on the Hugging Face Hub). Input format
   tokenized  one sentence per line, tokens separated by spaces
   conllu     CoNLL-U; tokens (and the --keep columns) are taken from the input
 In the line formats, lines starting with '# ' are metadata for the next sentence and blank lines start paragraphs.
+Input of any size is parsed and written piece by piece (about 200k characters each, cut at blank lines where
+possible): memory stays flat and output appears as it goes; a progress bar goes to stderr if it is a terminal.
 """
 import argparse
 import sys
 
-from .formats import FORMATS, KEEP
+from .formats import CHUNK_CHARS, FORMATS, KEEP
 
 # Python 3.14's argparse colours help text by default; the colours (yellow on white) are unreadable on light
 # terminals, so they are off. Older Pythons do not colour and do not know the argument.
@@ -46,7 +48,7 @@ def _parse(a, ap):
         ap.error("-t/--treebank is required")
     text = read_text(a.input, a.encoding_errors)
     run(p, text, a.input_format, keep, a.comment_lines, a.output, a.gold, verbose=a.verbose or bool(a.gold),
-        error=ap.error)
+        error=ap.error, chunk_chars=a.chunk_chars)
 
 
 def _list(a, ap):
@@ -119,6 +121,9 @@ def main(argv=None):
                    help="invalid UTF-8 input: stop (strict) or replace with U+FFFD")
     p.add_argument("--device", help="cpu, cuda, cuda:1, ... (default: cuda if available)")
     p.add_argument("--batch-size", type=int, default=64)
+    p.add_argument("--chunk-chars", type=int, default=CHUNK_CHARS,
+                   help="the input is parsed and written in pieces of about this many characters, cut at blank "
+                   "lines where possible; memory grows with it, not with the input (default %(default)s)")
     p.add_argument("-v", "--verbose", action="store_true", help="counts and timing to stderr")
     p.add_argument("--gold", help="score the output against this CoNLL-U (official script; needs -o)")
     p.add_argument("--parser", help=argparse.SUPPRESS)  # development: training run directories instead of packs

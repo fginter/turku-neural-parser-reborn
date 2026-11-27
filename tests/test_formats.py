@@ -107,5 +107,57 @@ r = subprocess.run([sys.executable, "-m", "udmono", "parse", "--parser", a.parse
                    capture_output=True)
 ok("cli: text without --seg is a usage error", r.returncode == 2)
 
+# 6) streaming: small pieces must give the same document as one piece (chars, continuous sent_ids, paragraphs) and
+# nearly the same analysis (only the segmenter's context at piece cuts and the parser's batch mix differ)
+def agree(ref, hyp):
+    """conll18 F1 of hyp against ref (both Documents/lists of Sentences)."""
+    r = ude.evaluate(ude.load_conllu(io.StringIO(p.to_string(ref))), ude.load_conllu(io.StringIO(p.to_string(hyp))))
+    return {m: 100 * r[m].f1 for m in ("Tokens", "Sentences", "LAS")}
+
+
+sent_ids = lambda doc: [c for s in doc for c in s.comments if c.startswith("# sent_id = ")]
+newpars = lambda doc: sum("# newpar" in s.comments for s in doc)
+dev_txt = open(a.gold_conllu[:-len(".conllu")] + ".txt", encoding="utf-8").read()
+whole = p.parse_text(dev_txt)
+parts = list(p.stream(dev_txt, chunk_chars=20000))
+streamed = [s for d in parts for s in d]
+ok("stream text: several pieces", len(parts) >= len(dev_txt) // 20000, str(len(parts)))
+ok("stream text: chars kept", "".join(nows(t.form) for s in streamed for t in s.tokens) == nows(dev_txt))
+ok("stream text: sent_ids continuous", sent_ids(streamed) == [f"# sent_id = {i + 1}" for i in range(len(streamed))])
+ok("stream text: newpars", abs(newpars(streamed) - newpars(whole)) <= len(parts), f"{newpars(streamed)} vs {newpars(whole)}")
+m = agree(whole, streamed)
+ok("stream text: agrees with one piece", m["Tokens"] >= 99.9 and m["Sentences"] >= 98 and m["LAS"] >= 98, str(m))
+ok("stream text: valid", valid(streamed))
+ok("stream text: parse_text == stream at default size", p.to_string(whole) == p.to_string(
+    [s for d in p.stream(dev_txt) for s in d]))
+
+parts = list(p.stream(gtxt, "conllu", keep=["misc"], chunk_chars=5000))
+streamed = [s for d in parts for s in d]
+ref = p.parse_conllu(gtxt, keep=["misc"])
+ok("stream conllu: several pieces", len(parts) > 1, str(len(parts)))
+ok("stream conllu: tokens and comments as input", [([t.form for t in s.tokens], s.comments) for s in streamed]
+   == [([t.form for t in s.tokens], s.comments) for s in gold])
+m = agree(ref, streamed)
+ok("stream conllu: agrees with one piece", m["LAS"] >= 99, str(m))
+
+lines_in = "".join(("\n" if i % 7 == 0 else "") + ("# n = %d\n" % i if i % 5 == 0 else "")
+                   + " ".join(t.form for t in s.tokens) + "\n" for i, s in enumerate(gold))
+for fmt in ("sentences", "tokenized"):
+    ref = p.parse_lines(lines_in, fmt)
+    streamed = [s for d in p.stream(lines_in, fmt, chunk_chars=1500) for s in d]
+    ok(f"stream {fmt}: one sentence per line", len(streamed) == len(gold) == len(ref), f"{len(streamed)} {len(ref)}")
+    ok(f"stream {fmt}: comments, newpars and sent_ids as one piece",
+       [s.comments for s in streamed] == [s.comments for s in ref])
+    ok(f"stream {fmt}: tokens as one piece" if fmt == "tokenized" else f"stream {fmt}: valid",
+       [[t.form for t in s.tokens] for s in streamed] == [[t.form for t in s.tokens] for s in ref]
+       if fmt == "tokenized" else valid(streamed))
+
+out_path = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"udmono_stream_{os.getpid()}.conllu")
+r = subprocess.run([sys.executable, "-m", "udmono", "parse", "--parser", a.parser, "--seg", a.seg, "--chunk-chars",
+                    "20000", "-o", out_path, "--gold", a.gold_conllu], input=dev_txt.encode(), capture_output=True)
+outs = read_conllu(out_path) if r.returncode == 0 else []
+ok("cli stream: --chunk-chars, -o, --gold", r.returncode == 0 and len(outs) > 1000 and "RAW " in r.stderr.decode(),
+   r.stderr.decode()[-300:].replace("\n", " | "))
+
 print(f"\n{'ALL PASS' if not fails else 'FAILED: ' + ', '.join(fails)}")
 sys.exit(1 if fails else 0)

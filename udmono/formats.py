@@ -8,12 +8,18 @@ Formats:
 In the line formats and (with comment_lines) in text, a line starting with "# " (or a bare "#") is a comment: it is
 copied to the next sentence. A blank line in the line formats, or a blank line in text, starts a new paragraph
 ("# newpar" on its first sentence, only if the input has paragraph breaks at all).
+
+Large inputs are parsed piece by piece (chunk_bounds; Pipeline.stream): pieces of about CHUNK_CHARS characters cut
+at a blank line where possible, so memory does not grow with the input and output is written as it is produced.
 """
 from .conllu import HEAD, MISC, Sentence, Token, Word
 
 FORMATS = ("text", "sentences", "tokenized", "conllu")
 KEEP = ("words", "upos", "xpos", "feats", "lemma", "tree", "deps", "misc")
 _COL = {"upos": 3, "xpos": 4, "feats": 5, "lemma": 2}
+# Input piece size for streaming (characters). Equal to seg_train.SEG_SLICE_CHARS, and raw text is cut at the same
+# points as seg_train.slice_bounds, so each piece is segmented in one slice exactly as the whole text would be.
+CHUNK_CHARS = 200_000
 
 
 def is_comment(line):
@@ -30,20 +36,91 @@ def metadata_comments(meta):
     return [m if is_comment(m) else "# " + m for m in meta]
 
 
-def read_lines(text, comment_lines=True):
-    """Line formats -> list of (comments, newpar, line) for each non-empty, non-comment line."""
-    out, pend, newpar, any_blank = [], [], False, False
+def read_lines(text, comment_lines=True, first=True, any_blank=None):
+    """Line formats -> list of (comments, newpar, line) for each non-empty, non-comment line.
+    For a later piece of a longer input (streaming): first=False (its first line starts a paragraph only after a
+    blank line) and any_blank = has_blank_lines(whole input)."""
+    out, pend, newpar, seen_blank = [], [], False, False
     for line in text.splitlines():
         if comment_lines and is_comment(line.rstrip()):
             pend.append(line.rstrip())
         elif not line.strip():
-            newpar, any_blank = True, True
+            newpar, seen_blank = True, True
         else:
-            out.append((pend, newpar or not out, line))
+            out.append((pend, newpar or (first and not out), line))
             pend, newpar = [], False
-    if not any_blank:  # no blank lines at all: no paragraph marks (not even on the first line)
+    if not (seen_blank if any_blank is None else any_blank):  # no blank lines: no paragraph marks at all
         out = [(c, False, l) for c, _, l in out]
     return out
+
+
+def has_blank_lines(text):
+    """Line formats: does the input have a blank line anywhere (then paragraphs are marked)?"""
+    return any(not line.strip() for line in text.splitlines())
+
+
+def has_paragraphs(text, comment_lines):
+    """Text format: does the input have a paragraph break (a blank line inside a text block) anywhere?"""
+    return any("\n\n" in b.replace("\r\n", "\n") for _, b in split_text_blocks(text, comment_lines))
+
+
+def chunk_bounds(text, unit="text", size=CHUNK_CHARS, comment_lines=False):
+    """Cut points [0, ..., len(text)] splitting an input into pieces that are parsed one at a time. Each cut is
+    searched in the last fifth of a piece of at most `size` characters: the last blank line first, then
+      text:   (with comment_lines) a line end, then any whitespace; a hard cut only if there is none. Without
+              comment_lines these are exactly seg_train.slice_bounds' cut points. Cuts are at a "\n" or space, which
+              starts the next piece, so a blank line before a paragraph stays visible to it.
+      lines:  a line end; never inside a line (a longer line makes a longer piece). Cuts are at line starts.
+      conllu: only after a blank line, i.e. never inside a sentence (a longer sentence makes a longer piece).
+    comment_lines (text; always for lines): comment lines just before a cut move to the next piece, with the sentence
+    they belong to. No character is skipped or repeated: the pieces concatenate to the text."""
+    n, a, cuts = len(text), 0, [0]
+    lines = unit == "lines" or comment_lines
+    while n - a > size:
+        lo, hi = a + size * 4 // 5, a + size
+        e = text.rfind("\n\n", lo, hi)  # e: the "\n" ending the line before the cut, if the cut is at a line end
+        if unit == "conllu":
+            if e < 0:
+                e = text.find("\n\n", hi)
+            c = n if e < 0 else e + 2
+        else:
+            if e < 0 and lines:
+                e = text.rfind("\n", lo, hi)
+            if e < 0 and unit == "lines":
+                e = text.find("\n", hi)
+            if e >= 0 and comment_lines:
+                e = _before_comments(text, a, e)
+            if e >= 0:
+                c = e + 1 if unit == "lines" else e
+            else:  # text without a line end in the window: any whitespace, else a hard cut
+                c = next((i for i in range(hi - 1, lo - 1, -1) if text[i].isspace()), hi)
+                if comment_lines and is_comment(text[text.rfind("\n", a, c) + 1:c + 2].rstrip()):
+                    # never inside a comment line (a very long one): cut after it instead
+                    e = text.find("\n", c)
+                    c = n if e < 0 else e
+        c = max(c, a + 1) if c < n else n
+        cuts.append(c)
+        a = c
+    if cuts[-1] != n:
+        cuts.append(n)
+    return cuts
+
+
+def _before_comments(text, a, e):
+    """e: index of a "\n" in text[a:]. Move it back past the comment and blank lines that end at e, so that they
+    go to the next piece (comments belong to the sentence after them; a blank line before them marks its paragraph);
+    returns the new "\n" index (e itself if there are none, or if everything back to a is such lines)."""
+    best, end = e, e
+    while end > a:
+        k = text.rfind("\n", a, end)
+        start = k + 1 if k >= 0 else a  # start of the line that ends at end
+        line = text[start:end].rstrip()
+        if line and not is_comment(line):
+            return best
+        if start - 1 < a:  # the piece would be only comments and blank lines: cut where we are
+            return best
+        best = end = start - 1
+    return best
 
 
 def split_text_blocks(text, comment_lines):
@@ -73,9 +150,10 @@ def tokenized_sentence(line, comments):
     return Sentence(list(comments), [Token(f, "_", [Word(cols(i, f))]) for i, f in enumerate(toks)])
 
 
-def finalize(sents, newpars=None):
+def finalize(sents, newpars=None, start=0):
     """Ensure every sentence has # sent_id and # text (input-given ones win) and add # newpar where flagged.
-    Comment order: # newdoc, # newpar, the other given comments, # sent_id, # text."""
+    Comment order: # newdoc, # newpar, the other given comments, # sent_id, # text. start: number of sentences
+    before these ones (a later piece of a streamed input: sent_ids continue)."""
     for k, s in enumerate(sents):
         keys = {c[2:].split("=")[0].strip() for c in s.comments if c.startswith("# ") and "=" in c}
         texts = [c for c in s.comments if c.startswith("# text = ")]
@@ -85,7 +163,7 @@ def finalize(sents, newpars=None):
             rest = rest[:nd] + ["# newpar"] + rest[nd:]
         head = []
         if "sent_id" not in keys:
-            rest.append(f"# sent_id = {k + 1}")
+            rest.append(f"# sent_id = {start + k + 1}")
         if not texts:
             parts = []
             for i, t in enumerate(s.tokens):
