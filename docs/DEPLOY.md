@@ -18,14 +18,14 @@ Size ~35 GB. Both model channels below upload this directory unchanged, so they 
 ## 1. Models on the Hugging Face Hub
 
 ```bash
-pip install -U huggingface_hub
+pip install -U huggingface_hub hf_xet  # hf_xet: resumable upload in several commits (needed for a 35 GB folder)
 hf auth login                      # a write token of an account in the org (older versions: huggingface-cli login)
 python - <<'PY'
 from huggingface_hub import HfApi
 api, repo = HfApi(), "TurkuNLP/udmono-models"
 api.create_repo(repo, repo_type="model", exist_ok=True)
-api.upload_large_folder(repo_id=repo, repo_type="model",
-                        folder_path="/scratch/project_2000539/filip/tnpp-reborn/publish/ud2.18-v1")
+api.upload_folder(repo_id=repo, repo_type="model", ignore_patterns=[".cache/**"],
+                  folder_path="/scratch/project_2000539/filip/tnpp-reborn/publish/ud2.18-v1")
 api.create_tag(repo, tag="ud2.18-v1", repo_type="model")   # the release = a tag; later releases add tags
 PY
 ```
@@ -35,7 +35,9 @@ PY
 - Licenses: the models are Apache-2.0 (card metadata `license: apache-2.0`; `LICENSE` is copied into the root).
   The card lists each training treebank's license (`meta.json`) and says that commercial users should establish
   that their use is compatible with it; some treebanks are non-commercial (CC BY-NC-SA).
-- `upload_large_folder` resumes after an interruption: rerun the same call.
+- With `hf_xet` installed, `upload_folder` commits a large folder in several parts and resumes after an
+  interruption: rerun the same call. (huggingface_hub 2 dropped `upload_large_folder`; without `hf_xet`,
+  `upload_folder` makes one single commit.)
 - Releases: `main` is the latest release and each release is a tag (`docs/PACKS.md`, "Hub repository"). For the
   next release, upload its root over `main` and delete pack folders it no longer has (they would stay listed in
   the repo, though not in its `catalog.json`), then tag it and move `DEFAULT_MODELS` in `udmono/packs.py` to the new
