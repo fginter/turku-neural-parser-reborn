@@ -1,0 +1,34 @@
+# GitHub Pages site built from docs/ (Settings -> Pages -> Deploy from a branch -> main, /docs).
+# Theme: Just the Docs (sidebar navigation, search), loaded as a remote theme; no build step of our own.
+# The .md files carry no front matter (they also read as plain pages on GitHub): titles and sidebar order are set
+# below, by path.
+title: udmono
+description: "Turku Neural Parser Reborn: raw text to CoNLL-U for 188 Universal Dependencies treebanks"
+remote_theme: just-the-docs/just-the-docs@v0.10.1
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+  - jekyll-optional-front-matter
+color_scheme: light
+search_enabled: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Back to top"
+aux_links:
+  GitHub: https://github.com/fginter/turku-neural-parser-reborn
+  Models (Hugging Face): https://huggingface.co/TurkuNLP/udmono-models
+  PyPI: https://pypi.org/project/udmono/
+aux_links_new_tab: true
+footer_content: "udmono · TurkuNLP, University of Turku · code and models Apache-2.0"
+relative_links:
+  enabled: true
+  collections: false
+defaults:
+  - {scope: {path: "QUICKSTART.md"}, values: {title: "Quickstart", nav_order: 2}}
+  - {scope: {path: "RESULTS.md"}, values: {title: "Results", nav_order: 3}}
+  - {scope: {path: "PACKS.md"}, values: {title: "Model packs", nav_order: 4}}
+  - {scope: {path: "TRAINING.md"}, values: {title: "Training", nav_order: 5}}
+  - {scope: {path: "ARCHITECTURE.md"}, values: {title: "Architecture", nav_order: 6}}
+  - {scope: {path: "internal/COMPARISON.md"}, values: {title: "Comparison with Stanza", nav_order: 7}}
+  - {scope: {path: "DEPLOY.md"}, values: {title: "Deploying", nav_order: 8}}
+  - {scope: {path: "REPRODUCE.md"}, values: {title: "Reproducing a release", nav_order: 9}}
