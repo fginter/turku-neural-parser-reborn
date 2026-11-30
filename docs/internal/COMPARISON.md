@@ -64,7 +64,7 @@
   - Test LAS is 23.7 and 24.2, against Stanza's 70.6 (Stanza is character-based).
   - No other release treebank comes close: the next worst are egy_pc, wuu_shud and cu_proiel, with 10–14% of
     characters unknown before normalization, an overestimate.
-  - Not addressed (owner decision).
+  - Not addressed; documented as a limitation.
 - **Tiny treebanks: kk_ktb, kpv_lattice, bxr_bdt, lij_glt, kmr_kurmanji.**
   - Each has 18–31 training sentences, and our dev set is carved from them. Our test LAS is 12–48.
   - Stanza's `tb` models score 89–95 LAS and 99.8–99.9 Tokens on them, which cannot come from that little

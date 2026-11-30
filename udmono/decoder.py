@@ -10,7 +10,7 @@ optional (MWT expansion has no tags; training drops them at random):
 Why copying: most lemmas are mostly the form (Finnish "taloissa" -> "talo"), so copying characters generalizes to
 unseen words and to characters never seen in training (out-of-vocabulary chars get temporary ids, "ext" below).
 The lowercased copy handles sentence-initial capitals without a separate casing model. The context vector (the word's
-encoder vector) lets the lemma depend on the sentence, e.g. for ambiguous forms; it stays (owner decision).
+encoder vector) lets the lemma depend on the sentence, e.g. for ambiguous forms; it stays.
 """
 import torch
 import torch.nn as nn

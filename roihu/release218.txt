@@ -1,4 +1,4 @@
-# UD 2.18 release build (owner 2026-11-14: train everything usable): every treebank with train, except
+# UD 2.18 release build (train everything usable): every treebank with train, except
 # withheld forms (ar_nyuad en_gumreddit ja_bccwj ja_bccwjluw). Largest first. Data: $BASE/data/ud-2.18/prep
 UD_German-HDT de_hdt
 UD_Czech-PDTC cs_pdtc

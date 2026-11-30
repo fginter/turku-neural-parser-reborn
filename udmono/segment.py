@@ -7,7 +7,7 @@ encoder) is combined with features the subword vector cannot carry: the characte
 the subword, and the whitespace before and after it (none / space / newline / blank line); two residual
 convolutions over neighbouring characters then predict the label. Long documents are labelled in overlapping
 windows (rawtext.RawDoc.predict_windows), each character taken from the window where it is most central.
-Design notes: STAGE2.md.
+Design notes: DESIGN.md.
 """
 import random
 import unicodedata

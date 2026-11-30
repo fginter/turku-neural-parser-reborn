@@ -3,7 +3,7 @@
 python3 tools/carve_dev.py SRC OUT [--frac 0.1] [--max-dev 1000] [--c2t $BASE/data/ud-tools/conllu_to_text.pl]
                                    [--dry-run [--force CODE ...]]
 - Treebanks with dev: OUT/<TB>/ holds symlinks to the original files (nothing copied, nothing changed).
-- Treebanks with train but no dev (owner decision 2026-11-14, option A): every k-th document (or 20-sentence chunk
+- Treebanks with train but no dev (decided 2026-11-14): every k-th document (or 20-sentence chunk
   when there are no usable '# newdoc' markers) becomes dev, spread evenly through the file because train files are
   often ordered by source/genre/date; about --frac of the sentences, at most --max-dev. Where a split skips removed
   sentences a '# newpar' is added, so the regenerated text has a paragraph break there. The *.txt of the new train and dev are

@@ -16,7 +16,7 @@ The run ends with a summary table and AUDIT PASS (no FAIL) or AUDIT FAIL. Per-tr
   D  Training inputs    D1 parser and D2 segmenter logs name only train and dev · D3 one config for all ·
                         D4 build logs: one commit, test parsed only after training · D5 where the code reads test
   E  Scores             E1-E3 rescore every output (ours test+dev, Stanza x3) and compare with the numbers used in
-                        the paper tables · E3b Stanza outputs repaired before scoring · E4 vendored vs upstream scorer · E5 COMPARISON.md table vs data ·
+                        the published tables · E3b Stanza outputs repaired before scoring · E4 vendored vs upstream scorer · E5 COMPARISON.md table vs data ·
                         E6 Wilcoxon-block significance counts vs data
   F  Dev-test gap       F1 test - dev per treebank (training on test would push test above dev)
   G  Recipe overfit     G1 margin over Stanza on treebanks touched during development vs never touched
@@ -567,7 +567,7 @@ def section_e(pool, upstream):
            tsv=tsv)
 
     # E2: rescored ours == numbers used for the tables (signif json 'a') and == build log
-    check("E2", "Our numbers in the paper tables are what the official scorer gives today",
+    check("E2", "Our numbers in the published tables are what the official scorer gives today",
           "rescored F1 (all 13 metrics) vs runs/signif/r188_tb/<code>.json 'a' (feeds COMPARISON.md) and vs the "
           "'RAW test' line in the build log",
           "abs difference <= 0.006 (logs and tables have 2 decimals)",
@@ -615,7 +615,7 @@ def section_e(pool, upstream):
     check("E3b", "Stanza outputs that were repaired before scoring",
           "Stanza replaces overlong tokens (e.g. URLs) with the FORM '<UNK>', which the official scorer rejects; "
           "tools/stanza_fix_unk.py restores those FORMs from Stanza's own start_char/end_char. This helps Stanza "
-          "(otherwise the file scores nothing); it should be stated in the paper",
+          "(otherwise the file scores nothing); it should be stated in the results",
           "list test.unkfixed.conllu files; count restored tokens; diff must touch only the FORM column",
           f"diff {p(STZ)}/tb/en_ewt/test.conllu {p(STZ)}/tb/en_ewt/test.unkfixed.conllu | head")
     det, bad = [], []
@@ -921,7 +921,7 @@ def section_h(SB):
             rows.append([cfg, c, why])
     tsv = write_tsv("H3_stanza_missing.tsv", ["config", "code", "reason"], rows)
     result("H3", "INFO", "compare with 'Known limitations' in COMPARISON.md; any reason not documented there "
-           "should be added to the paper", det, limit=60, tsv=tsv)
+           "should be added to the results", det, limit=60, tsv=tsv)
 
 
 # ---------------------------------------------------------------------------------------------- I. statistics
@@ -952,7 +952,7 @@ def section_i():
             cnt = lambda s: f"{sum(1 for i in s if v[i][1] > 0):3}/{sum(1 for i in s if v[i][1] < 0):3}"
             det.append(f"   {m:10} {n:4} | {cnt([i for i in range(n) if v[i][0] < 0.05]):>20} | {cnt(holm):>13} | "
                        f"{cnt(bh):>11}")
-    result("I1", "INFO", "report the Holm or BH column in the paper (or state the correction)", det, limit=40)
+    result("I1", "INFO", "report the Holm or BH column in the results (or state the correction)", det, limit=40)
 
 
 # ---------------------------------------------------------------------------------------------- J. timings

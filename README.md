@@ -52,7 +52,7 @@ Every treebank, with its training size: **[docs/RESULTS.md](docs/RESULTS.md)**.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the models as built |
 | [docs/RESULTS.md](docs/RESULTS.md) | test scores for every treebank |
 | [docs/REPRODUCE.md](docs/REPRODUCE.md) | building a whole release from a UD release (Roihu, Slurm) |
-| [DESIGN.md](DESIGN.md), [STAGE2.md](STAGE2.md) | decisions, history, findings; raw-text design notes |
+| [DESIGN.md](DESIGN.md) | design decisions, history, findings |
 
 ## Code map
 

@@ -6,7 +6,7 @@ The text is the template tools/model_card.md (edit it there); this script fills 
 Per treebank: language, UD treebank, the treebank's license (from the pack's meta.json, i.e. the treebank README) and
 train size;
 with --runs/--ud also the test scores of the release build (raw text in, official CoNLL 2018 script against the
-gold test; the run's <code>_<suffix>_raw/test.raw.conllu). The models are Apache-2.0 (owner decision 2026-11-24:
+gold test; the run's <code>_<suffix>_raw/test.raw.conllu). The models are Apache-2.0 (decided 2026-11-24:
 trained models do not inherit the data license); the card says so, with a disclaimer about the treebank licenses for
 commercial use. Light CPU; standard library + the vendored scorer."""
 import argparse

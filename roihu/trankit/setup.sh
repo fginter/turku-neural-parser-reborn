@@ -1,7 +1,7 @@
 #!/bin/bash
 # One-time: Trankit 1.1.2 in its own venv on the GPU side (module python-pytorch), WITHOUT Trankit's torch<=2.0.1 pin
-# (no aarch64 CUDA build of torch 2.0.1 exists). Run from a normal shell on the GPU login node, not from Claude's
-# container:  bash roihu/trankit/setup.sh
+# (no aarch64 CUDA build of torch 2.0.1 exists). Run from a normal shell on the GPU login node, not from inside
+# another container:  bash roihu/trankit/setup.sh
 # Validity of this setup is checked by roihu/trankit/smoke.sbatch (must reproduce Trankit's published fi_tdt numbers).
 set -euo pipefail
 BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}

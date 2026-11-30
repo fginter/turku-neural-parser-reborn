@@ -26,7 +26,7 @@
   Every conditioning source is optional: `[task][UPOS][Feat=Val]… chars` + context vector or learned null.
   (Planned use: training on context-free lexicon data alongside treebank words. The `--lexicon` training option
   was not evaluated and was removed in e0226f2; restore it from `e0226f2^` on a branch if needed.)
-  **Edit-tree classification was rejected** by the owner.
+  **Edit-tree classification was rejected.**
 - **MWT expansion:** the same decoder with a task token.
 
 ## Raw text (stage 2)
@@ -55,12 +55,12 @@
   regression gate against the previous release; Slurm array, idempotent and resumable.
 
 ## Dependencies
-- Owner decision 2026-11-14: `transformers>=5` is an allowed dependency throughout, at training and at runtime,
+- 2026-11-14: `transformers>=5` is an allowed dependency throughout, at training and at runtime,
   in every stage. This supersedes the earlier stage-3 plan (port the encoder to pure torch, parity test against
   transformers, no transformers at runtime), which is dropped.
 - Encoder access still goes through `UDModel.encode()` only, so the rest of the code does not depend on
   transformers internals.
-- `peft` stays at runtime too (owner, 2026-11-14): LoRA is not merged at export, because the per-treebank
+- `peft` stays at runtime too (2026-11-14): LoRA is not merged at export, because the per-treebank
   adapters share one base encoder (see "Packaging and API").
 
 ## Packaging and API (branch `api`, 2026-11-14)
@@ -72,12 +72,12 @@
   adapter on it, and switching treebank or stage is `set_adapter` (nothing copied or reloaded). Output is
   byte-identical to loading the run directories separately (`tests/test_packs.py`, fi/en/fr UD 2.18, switching
   fi→en→fr→fi). GPU memory with three treebanks loaded: 2.6 GB vs 4.4 GB for one treebank loaded the old way.
-- **Treebank codes only** (`fi_tdt`), no language-code defaults until a reviewed defaults table exists (owner,
-  2026-11-14); an unknown name lists the same-language candidates.
+- **Treebank codes only** (`fi_tdt`), no language-code defaults until a reviewed defaults table exists
+  (2026-11-14); an unknown name lists the same-language candidates.
 - **Interfaces.** Python `Pipeline("fi_tdt")` / `.load()` / `treebank=` on every `parse_*`, returning a
   `Document` (list of Sentences with `.conllu`); CLI `udmono parse|list|download|demo`; web demo
   `udmono/demo.py` (Gradio, `[demo]` extra; the same app runs locally, in Colab, as an HF Space on ZeroGPU and
-  on Rahti). Public name `udmono` ("udmono: Turku Neural Parser Reborn"; owner decision 2026-11-24).
+  on Rahti). Public name `udmono` ("udmono: Turku Neural Parser Reborn"; 2026-11-24).
 - **Model sources (2026-11-23):** a pack root is a directory, a Hub repo or a plain URL (static copy, e.g. Allas);
   comma-separated roots are fallbacks; a root may carry its own base-encoder copy, so the models do not depend on
   the Hub (`docs/PACKS.md`).
@@ -107,7 +107,7 @@
 - Encoder comparison on fi_tdt, gold tok, frozen recipe, **dev** sel = mean(LAS, MLAS, BLEX) (job 3040678 + 3039932):
   XLM-R-large LoRA 90.41/90.37 (2 seeds; LAS 93.02/93.01). XLM-R-large full FT 90.74. mmBERT-base LoRA 89.27/88.77.
   mmBERT-base full FT 88.97. XLM-R-base LoRA 88.47. XLM-R-large beats mmBERT-base by +1.4 sel / +0.9 LAS / +1.8 MLAS;
-  full FT adds only about +0.35 on XLM-R-large and nothing on mmBERT. **Decision (owner): XLM-R-large + LoRA.**
+  full FT adds only about +0.35 on XLM-R-large and nothing on mmBERT. **Decision: XLM-R-large + LoRA.**
   XLM-R-large runs as fast as mmBERT-base here (~0.32 s/step) because Finnish needs 20% fewer subwords.
   Lemmas hardly depend on the encoder. LoRA dev sel was still rising at the last step (+0.13 over the last 1000).
 - Per-task layer mix and longer training on fi_tdt (XLM-R-large LoRA, dev sel; jobs 3042993 and 3044776):
@@ -139,19 +139,19 @@
   character was kept, outputs load in conll18_ud_eval, peak GPU memory was ≤ 7.0 GB and max RSS 5.8 GB. Examples: a
   100k-token sentence in 7–11 s, a 1M-char document in 40 s, a 1M-char token in 4 s. The only failure is the CLI on an
   invalid-UTF-8 file (strict decoding). Guarded output on fi_tdt dev is byte-identical to the unguarded output.
-- **Regularization (adopted 2026-11-13, owner's call on fi_tdt evidence).** Without it the parser memorizes train
+- **Regularization (adopted 2026-11-13, on fi_tdt evidence).** Without it the parser memorizes train
   (train LAS 99.99 vs dev ~93.6). With it (sub-mask 0.15, head dropout 0.33, label smoothing 0.1): fi_tdt dev best
   sel 90.79 / 91.21 vs 90.95 / 90.76 / 90.75 for the previous recipe. Mean +0.18 sel, LAS +0.27, Lemmas −0.12. Train LAS ends at ~99.1.
   Not yet confirmed on other languages.
 - **Whole-bundle FEATS (adopted 2026-11-14).** Per-feature softmaxes lost significantly to Trankit-large on test
   UFeats for eu_bdt (−1.67), grc_proiel (−1.55) and cs_pdt (−0.48). Bundle vs factored on dev (mean of 2 seeds): UFeats eu
   +1.79, grc +2.37, cs +0.62 (1 seed), fi +0.20, tr −0.44; MLAS follows; LAS and Lemmas within ±0.2. Bundle dev UFeats ≥
-  Trankit-L dev on all five. This matches the owner's earlier experience (predicting the whole bundle beats per-feature).
+  Trankit-L dev on all five. This matches earlier experience with the Turku Neural Parser (predicting the whole bundle beats per-feature).
 - **Conditional punctuation-drop augmentation (adopted 2026-11-14).** Dropping sentence-final punctuation teaches
   "a sentence may end unpunctuated". In treebanks whose ends are ~100% punctuated (ga_idt keeps titles and verse inside the
   next sentence) this produced only spurious splits. Applied only if < 95% of train ends are punctuated. Dev Sentences
   (2 seeds): ga +2.25 (99.5, Trankit-L 98.2), de +0.57, vi +0.38, fr +0.14, he 0. Old-recipe seed noise up to 2 points.
-- **Lemma decoder input order: characters, then tags (adopted 2026-11-14, owner).** As in the Universal Lemmatizer
+- **Lemma decoder input order: characters, then tags (adopted 2026-11-14).** As in the Universal Lemmatizer
   (Kanerva et al., NLE 2021: `l i v e s UPOS=NOUN XPOS=NNS Number=Plur`), instead of tags first. Dev, UD 2.18:
   fi_tdt Lemmas +0.22 / BLEX +0.35 (2 seeds each, all runs above both baselines); tr_imst +0.46 / +1.03; eu_bdt,
   en_ewt, grc_proiel within ±0.1 Lemmas (grc BLEX −0.54 with unchanged lemmas = parser seed noise). Small but never
@@ -194,7 +194,7 @@
   PyPI with its own cuDNN 9.26, whose `libcudnn_engines_runtime_compiled` does not load in that container: every
   GPU forward pass dies in `scaled_dot_product_attention` with `CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED`. CPU works.
   On Roihu use `--system-site-packages` (module torch); `roihu/test_install.sbatch` tests PyPI torch on CPU only.
-- **Model license (owner decision 2026-11-24).** The code and the trained models are Apache-2.0: a trained model does
+- **Model license (2026-11-24).** The code and the trained models are Apache-2.0: a trained model does
   not inherit the license of its training data. `meta.json`/`catalog.json` `license` is the training treebank's
   license, kept so users can check it; README and the model card say that commercial users should establish that
   their use is compatible with that treebank's license.
