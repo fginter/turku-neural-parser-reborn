@@ -5,8 +5,18 @@ expansion, UPOS/XPOS/FEATS, lemmas and dependency trees. Models for all 188 UD 2
 data. One XLM-R-large encoder shared by all treebanks; each treebank adds a small LoRA adapter pack (~180 MB).
 Successor to the Turku Neural Parser.
 
+**First install PyTorch** (skip if you already have it, e.g. on Colab). Pick one:
+
 ```bash
-pip install torch    # first, if you do not have it; without a GPU: add --index-url https://download.pytorch.org/whl/cpu
+pip install torch                                                    # with a GPU
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # CPU only (skips ~3 GB of CUDA libraries)
+```
+
+On CSC Roihu, use the module instead: see [docs/QUICKSTART.md](docs/QUICKSTART.md#1-install).
+
+**Then udmono:**
+
+```bash
 pip install udmono
 echo "Tämä on testi. Toinen lause." | udmono parse -t fi_tdt
 ```
