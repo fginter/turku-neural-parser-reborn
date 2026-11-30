@@ -1,3 +1,3 @@
 # Hugging Face Space: the package with the demo extra, and ZeroGPU support.
-udmono[demo]==0.1.0a1
+udmono[demo]==0.1.0
 spaces

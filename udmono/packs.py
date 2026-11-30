@@ -24,9 +24,8 @@ import re
 import sys
 
 PACK_FORMAT = 1
-# Each package release pins one release tag (docs/PACKS.md, "Hub repository"); unpinned (main) until the first
-# tag, ud2.18-v1, exists.
-DEFAULT_MODELS = os.environ.get("UDMONO_MODELS", "TurkuNLP/udmono-models")
+# Each package release pins one release tag (docs/PACKS.md, "Hub repository")
+DEFAULT_MODELS = os.environ.get("UDMONO_MODELS", "TurkuNLP/udmono-models@ud2.18-v1")
 STAGES = ("parse", "seg")
 log = logging.getLogger("udmono")
 FILES = {"parse": ("parser.safetensors", "parser_config.json"), "seg": ("seg.safetensors", "seg_config.json")}

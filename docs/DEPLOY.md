@@ -72,7 +72,7 @@ python -m twine upload dist/*
 ```
 
 - Version: `udmono/__init__.py` (`__version__`). Tag the commit (`git tag -a v<version>`) and push the tag.
-  First release: `0.1.0a1` (2026-11-24). Pre-releases (`a`, `b`, `rc`) install only with `pip install --pre` or an
+  First release: `0.1.0a1` (2026-11-24); first final release `0.1.0`. Pre-releases (`a`, `b`, `rc`) install only with `pip install --pre` or an
   exact pin. A version number can never be reused on PyPI, even after deleting it: retire old alphas by yanking.
 - Build from the tag (`git archive v<version> | tar -x -C <dir>`, then `python -m build` there) so untracked files
   stay out of the sdist.

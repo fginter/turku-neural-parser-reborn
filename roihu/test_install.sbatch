@@ -21,6 +21,7 @@
 #  6. Python API: unload/reload gives identical output; unloading the only treebank is a clear error
 #  7. web demo: udmono demo starts, gradio_client gets CoNLL-U back
 #  8. GPU (bf16, step 3) vs CPU (fp32, step 2a) on fi_tdt test: differing word lines (what Colab T4 / CPU users get)
+#  9. the default models (no --models: the pinned Hub tag), fresh HF cache: list, and fi_tdt output == local root
 # Comparisons pass only if both files contain sentences (job 3370607 "passed" two empty files).
 # Run from another checkout: sbatch --chdir=<checkout> roihu/test_install.sbatch
 set -uo pipefail
@@ -144,6 +145,15 @@ assert w, "no word lines"
 diff = sum(x != y for x, y in w)
 print(f"word lines differing GPU bf16 vs CPU fp32: {diff}/{len(w)} (same line count: {len(a) == len(b)})")
 EOF
+
+echo "--- 9. default models: the Hub tag pinned in the package, fresh HF cache"
+python -c "import udmono.packs as p; print('DEFAULT_MODELS', p.DEFAULT_MODELS)"
+(unset UDMONO_MODELS; HF_HOME=$T/hf_hub udmono list > $T/hub_list.txt 2> $T/hub_list.log) || fail "udmono list, Hub default"
+wc -l < $T/hub_list.txt | sed 's/^/udmono list lines: /'
+grep -q fi_tdt $T/hub_list.txt || fail "fi_tdt not in the Hub catalog"
+echo "Tämä on testi. Toinen lause tulee tässä." | (unset UDMONO_MODELS; HF_HOME=$T/hf_hub udmono parse -t fi_tdt) \
+  > $T/fi.hub.conllu 2> $T/hub_parse.log || fail "parse, Hub default"
+same $T/fi.hub.conllu $T/fi.local.conllu "Hub tag (default models) == local root"
 
 echo "=== done $(date '+%F %T')"
 [ $ok = 1 ] && echo "INSTALL PASS" || { echo "INSTALL FAIL"; exit 1; }

@@ -6,7 +6,7 @@ data. One XLM-R-large encoder shared by all treebanks; each treebank adds a smal
 Successor to the Turku Neural Parser.
 
 ```bash
-pip install --pre udmono            # alpha releases need --pre
+pip install udmono
 echo "Tämä on testi. Toinen lause." | udmono parse -t fi_tdt
 ```
 
