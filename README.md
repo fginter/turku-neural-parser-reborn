@@ -6,6 +6,7 @@ data. One XLM-R-large encoder shared by all treebanks; each treebank adds a smal
 Successor to the Turku Neural Parser.
 
 ```bash
+pip install torch    # first, if you do not have it; without a GPU: add --index-url https://download.pytorch.org/whl/cpu
 pip install udmono
 echo "Tämä on testi. Toinen lause." | udmono parse -t fi_tdt
 ```

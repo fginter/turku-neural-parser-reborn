@@ -18,19 +18,35 @@ cached, so you need not set anything:
 
 ## 1. Install
 
+Python ≥ 3.10. Two steps: PyTorch, then udmono.
+
+**1. PyTorch** (≥ 2.1). Skip this if you already have it (Colab, a CUDA setup, a container).
+
+```bash
+pip install torch                                                    # with a GPU (on Linux: the CUDA build, ~3 GB)
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # without a GPU: CPU-only build, much smaller
+```
+
+Only on **CSC Roihu**: do not pip install torch, take it from the module, in a venv that sees it:
+
+```bash
+module load python-pytorch
+python -m venv --system-site-packages venv && source venv/bin/activate
+```
+
+Keep `--system-site-packages`: without it pip installs its own torch, whose cuDNN does not load inside the
+module's container, and every GPU parse fails with `CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED`. Use a GPU node via
+Slurm for big jobs; a login node is fine for a few sentences.
+
+**2. udmono**
+
 ```bash
 pip install udmono
-# Linux without a GPU: first  pip install torch --index-url https://download.pytorch.org/whl/cpu  (skips ~3 GB of CUDA)
 # web demo too:  pip install 'udmono[demo]'
 # latest development version: pip install git+https://github.com/fginter/turku-neural-parser-reborn  (or pip install -e <checkout>)
 ```
 
-Python ≥ 3.10. A GPU helps (2–5k tokens/s on a GH200) but is not needed (8 CPU threads: 130–220 tokens/s).
-
-On **Roihu**: `module load python-pytorch`, then `python -m venv --system-site-packages venv && source
-venv/bin/activate` and the `pip install` above (torch comes from the module). Use a GPU node via Slurm for big
-jobs; a login node is fine for a few sentences. Keep `--system-site-packages`: without it pip installs its own torch, whose cuDNN
-does not load inside the module's container, and every GPU parse fails with `CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED`.
+A GPU helps (2–5k tokens/s on a GH200) but is not needed (8 CPU threads: 130–220 tokens/s).
 
 ## 2. Command line
 
