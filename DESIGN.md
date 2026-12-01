@@ -50,6 +50,10 @@
 - Segmenter: punctuation-drop augmentation only if < 95% of train sentence ends are punctuated.
 - Regularization: 15% of input subwords replaced by <mask> in training; arc/label MLP dropout 0.33; label smoothing
   0.1 on arc (over valid heads only) and label losses.
+- Casing augmentation (added 2026-12-01, after r218): 10% of training sentences have their forms rewritten in ALL CAPS
+  (half of them), Title Case or lowercase, gold annotation unchanged; off for treebanks whose lemmas copy the casing of
+  the form (sentence-initial common-word lemmas capitalized in >= 30% of >= 20 cases). On fi/en/fr/de/tr dev with gold
+  tokens: ALL CAPS lemmas fi 74.2 -> 95.6, fr 71.5 -> 98.3, de 63.0 -> 97.1, tr 64.2 -> 91.3; normal dev within 0.3.
 - Selection: dev mean(LAS, MLAS, BLEX) via the official script.
 - Planned for all-treebank runs: multilingual stage-1 adapter as initialization for small treebanks;
   regression gate against the previous release; Slurm array, idempotent and resumable.

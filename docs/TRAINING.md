@@ -49,7 +49,10 @@ results across treebanks are comparable because of that. The options exist for d
 - **Parser** (`udmono/train.py`): LoRA r=32 on all linear layers of the encoder, plus task heads. Training length
   scales with the data: 25·√(train words) steps, clipped to [2000, 20000]. Every ~5% of training it parses dev,
   scores it with the official script, and keeps the checkpoint with the best mean of LAS, MLAS and BLEX (EMA
-  weights). `--test` is for development only: the release build never passes it (test is parsed only by step 3).
+  weights). Casing augmentation (`--case-aug`, default 0.1): a tenth of the training sentences are seen in ALL CAPS,
+  Title Case or lowercase with the gold annotation unchanged, so that shouting or headline casing does not change the
+  lemmas and tags; it switches itself off for treebanks whose lemmas copy the form's casing (`udmono/caseaug.py`).
+  `--test` is for development only: the release build never passes it (test is parsed only by step 3).
 - **Segmenter** (`udmono/seg_train.py`): 3000 steps over random windows of the training text, with noise
   (re-wrapped lines, lowercased sentence starts, case changes; dropped sentence-final punctuation only where the
   treebank itself often has unpunctuated sentence ends). Best checkpoint by mean of dev Tokens and Sentences F1.
