@@ -11,11 +11,18 @@ Why copying: most lemmas are mostly the form (Finnish "taloissa" -> "talo"), so 
 unseen words and to characters never seen in training (out-of-vocabulary chars get temporary ids, "ext" below).
 The lowercased copy handles sentence-initial capitals without a separate casing model. The context vector (the word's
 encoder vector) lets the lemma depend on the sentence, e.g. for ambiguous forms; it stays.
+
+Case-invariant lemmas (lower_task set, config "lemma_lower"; udmono/casing.py): for that task the source is the
+lowercased form and the target the lowercased lemma, so "Öitä" and "öitä" are the same input to the character model;
+every source character also gets embeddings of the Unicode category and script of the ORIGINAL character (where the
+capitals were), and a casing head on (context, source summary) predicts the casing class that restores the lemma.
+Models without the flag have none of these modules (their checkpoints load unchanged).
 """
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from . import casing
 from .data import PAD, UNK, BOS, EOS, SEP, SEP_CHAR
 
 
@@ -38,9 +45,10 @@ class CharDecoder(nn.Module):
     V + tag id in the same source embedding. Characters outside the vocabulary get per-example extended ids V, V+1,
     ... ("ext"), so the copy distribution can still produce them."""
 
-    def __init__(self, vocabs, cond_dim, emb=128, hid=256, dec=512, dropout=0.2):
+    def __init__(self, vocabs, cond_dim, emb=128, hid=256, dec=512, dropout=0.2, lower_task=None):
         """cond_dim: width of the context vectors (the encoder's d); emb: char/tag embedding size; hid: encoder GRU
-        size per direction; dec: decoder GRU size."""
+        size per direction; dec: decoder GRU size. lower_task: the task tag id decoded case-invariantly (the
+        lemma task), or None."""
         super().__init__()
         self.V = len(vocabs.chars)
         self.vocabs = vocabs
@@ -55,6 +63,12 @@ class CharDecoder(nn.Module):
         self.out = nn.Linear(dec + 2 * hid + dec, self.V)  # vocabulary distribution from (state, attention, context)
         self.gate = nn.Linear(dec + 2 * hid + emb, 3)    # mixture weights: generate, copy, copy lowercased
         self.drop = nn.Dropout(dropout)
+        self.lower_task = lower_task
+        if lower_task is not None:
+            self.cat_emb = nn.Embedding(casing.N_CAT, emb, padding_idx=0)
+            self.script_emb = nn.Embedding(casing.N_SCRIPT, emb, padding_idx=0)
+            self.case_head = nn.Sequential(nn.Linear(dec + 2 * hid, 256), nn.Tanh(),
+                                           nn.Linear(256, len(casing.CLASSES)))
 
     # ---- tensorization ---------------------------------------------------------
     def _char_id(self, ch):
@@ -73,6 +87,7 @@ class CharDecoder(nn.Module):
         V = self.V
         n = len(exs)
         srcs, copy_ok, ext, ext_low, oovs, tgts = [], [], [], [], [], []
+        cats, scripts, case_cls = [], [], []
         for e in exs:
             oov = {}
 
@@ -86,7 +101,21 @@ class CharDecoder(nn.Module):
 
             tags = [V + t for t in e.tags]
             prefix, suffix = [V + e.task], tags
-            chars = list(e.src)
+            low = self.lower_task is not None and e.task == self.lower_task
+            if low:  # lowercased source; category/script features of the original character each piece came from
+                lo, orig = casing.lower(e.src)
+                chars, fsrc = list(lo), [e.src[i] for i in orig]
+            else:
+                chars = fsrc = list(e.src)
+            tgt_str, cls = e.tgt, -100
+            if low and e.tgt is not None:
+                tgt_str, cls = casing.gold(e.tgt, e.src)
+            if self.lower_task is not None:
+                cf = [casing.char_feats(c) for c in fsrc]
+                pad0 = [0] * len(prefix)
+                cats.append(pad0 + [f[0] for f in cf] + [0] * len(suffix))
+                scripts.append(pad0 + [f[1] for f in cf] + [0] * len(suffix))
+                case_cls.append(cls)
             src = prefix + [self._char_id(c) for c in chars] + suffix
             ok = [0] * len(prefix) + [1] * len(chars) + [0] * len(suffix)
             ex = [0] * len(prefix) + [ext_id(c) for c in chars] + [0] * len(suffix)
@@ -95,7 +124,7 @@ class CharDecoder(nn.Module):
             srcs.append(src); copy_ok.append(ok); ext.append(ex); ext_low.append(exl); oovs.append(oov)
             if e.tgt is not None:
                 t = []
-                for c in e.tgt:
+                for c in tgt_str:
                     if c == SEP_CHAR:  # MWT part boundary
                         t.append(SEP)
                     else:
@@ -111,6 +140,10 @@ class CharDecoder(nn.Module):
              "ext_low": pad(ext_low, S), "len": torch.tensor([len(s) for s in srcs]),
              "n_oov": max(len(o) for o in oovs), "oovs": oovs,
              "cond_idx": torch.tensor([e.cond for e in exs], dtype=torch.long, device=device)}
+        if self.lower_task is not None:
+            b["cat"], b["script"] = pad(cats, S), pad(scripts, S)
+            b["case_cls"] = torch.tensor(case_cls, dtype=torch.long, device=device)
+            b["lower"] = [self.lower_task == e.task for e in exs]
         if tgts:
             T = max(len(t) for t in tgts)
             out = pad(tgts, T, PAD)
@@ -126,7 +159,10 @@ class CharDecoder(nn.Module):
         initial decoder state."""
         src = b["src"]
         mask = src != PAD
-        e = self.drop(self.src_emb(src))
+        e = self.src_emb(src)
+        if self.lower_task is not None:
+            e = e + self.cat_emb(b["cat"]) + self.script_emb(b["script"])
+        e = self.drop(e)
         packed = nn.utils.rnn.pack_padded_sequence(e, b["len"], batch_first=True, enforce_sorted=False)
         h, _ = self.enc(packed)
         h, _ = nn.utils.rnn.pad_packed_sequence(h, batch_first=True, total_length=src.size(1))
@@ -137,6 +173,8 @@ class CharDecoder(nn.Module):
             pc = self.cond_proj(self.drop(cond[ci.clamp(min=0)].float()))
             c = torch.where((ci >= 0).unsqueeze(-1), pc, c)
         h0 = torch.tanh(self.init(torch.cat([c, summ], -1)))
+        if self.lower_task is not None:
+            b["case_logits"] = self.case_head(self.drop(torch.cat([c, summ], -1)))
         return h, mask, c, h0
 
     def _step(self, y_prev, state, ctx, h, mask, b, c):
@@ -180,6 +218,8 @@ class CharDecoder(nn.Module):
                 # P is a mixture of probabilities (not logits), so log of the gathered probability; padding masked
                 lp = torch.log(P.gather(1, y.unsqueeze(1)).squeeze(1) + 1e-12)
                 nll = nll - lp * (y != PAD)
+            if self.lower_task is not None:  # casing class of case-invariant examples (others: -100, no loss)
+                nll = nll + F.cross_entropy(b["case_logits"], b["case_cls"], ignore_index=-100, reduction="none")
         return nll.sum() if reduce == "sum" else nll.mean()
 
     @torch.no_grad()
@@ -230,4 +270,8 @@ class CharDecoder(nn.Module):
                 elif i > SEP:
                     s.append(itos[i])
             res.append("".join(s))
+        if self.lower_task is not None:
+            cls = b["case_logits"].argmax(-1).tolist()
+            res = [casing.restore(r, casing.CLASSES[k], e.src) if low else r
+                   for r, k, e, low in zip(res, cls, exs, b["lower"])]
         return res

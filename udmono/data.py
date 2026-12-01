@@ -1,6 +1,7 @@
 """Vocabularies (treebank label sets), subword tokenization of UD tokens, featurization of sentences, batching."""
 import json
 import random
+from .casing import lower
 
 
 MAX_PARTS = 4  # part embeddings: 0 = plain word, 1..MAX_PARTS = k-th part of an MWT (capped)
@@ -89,7 +90,8 @@ class Vocabs:
                     for k, v in parse_feats(w.feats).items():
                         self.feats.setdefault(k, Vocab(specials=("<none>",))).add(v)
                         self.tags.add(f"{k}={v}")
-                    for ch in w.form + w.lemma:
+                    # + lowercased form and lemma: the case-invariant lemma decoder's source and targets (casing.py)
+                    for ch in w.form + w.lemma + lower(w.form)[0] + lower(w.lemma)[0]:
                         self.chars.add(ch)
         return self
 
