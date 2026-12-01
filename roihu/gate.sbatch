@@ -5,18 +5,18 @@
 #SBATCH --gres=gpu:gh200:1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=128G
-#SBATCH --time=03:00:00
+#SBATCH --time=00:45:00
 #SBATCH --chdir=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%j.out
-# Regression gate: run before merging any change to udmono/ into main. Prints GATE PASS only if all checks pass.
+# Regression gate (~25 min): run before merging any change to udmono/ into main. Prints GATE PASS only if all checks
+# pass. Before a model release or a pack-format change, run roihu/gate_release.sbatch instead (this + all packs).
 #  1) unit tests: tests/test_mst.py, tests/test_conllu.py, tests/test_caseaug.py, tests/test_chunks.py (streaming cuts), tests/test_sources.py,
 #     tests/test_segment.py (gold round trip)
 #  2) overfit: XLM-R-large on 50 fr_gsd train sentences (LAS >= 98, Words >= 99.5); tiny-encoder tests/run_tests.sh
 #  3) release regression: raw test text of 11 treebanks through the run-directory pipeline, byte-identical to the
 #     release build's own output (runs/<code>_r218_raw/test.raw.conllu); a change meant to alter inference fails here
 #  4) packs: tests/test_packs.py (packs == run-directory pipeline, switching, CLI) on 5 treebanks
-#  5) torture subset, tests/test_formats.py (formats and streaming), tests/test_package.py over $BASE/packs/r218
-#  6) all packs of $BASE/packs/r218 load into one Pipeline and parse a sentence each
+#  5) torture subset, tests/test_formats.py (formats and streaming)
 set -uo pipefail
 BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}
 RUNS=$BASE/runs/xlm-roberta-large
@@ -64,7 +64,7 @@ python tests/test_packs.py --runs $RUNS --ud $UD --suffix r218 --out $OUT/packs 
   > $OUT/test_packs.log 2>&1
 tail -3 $OUT/test_packs.log; grep -q "^PACKS PASS" $OUT/test_packs.log || fail test_packs
 
-echo "--- 5. torture, formats, package"
+echo "--- 5. torture, formats"
 python tests/torture.py --out $OUT/torture --budget 60 --seg $RUNS/fi_tdt_r218_seg --parser $RUNS/fi_tdt_r218_parser \
   --only empty one_punct token_50k_letters emoji_token_1000 unk_sentence_tokens unk_only_document zero_width_only \
          odd_whitespace control_chars tabs_conllu_injection parser_only_10000_tokens cli_invalid_utf8_strict \
@@ -73,21 +73,5 @@ tail -1 $OUT/torture.log; tail -1 $OUT/torture.log | grep -q " 0 not passed" || 
 python tests/test_formats.py --seg $RUNS/fi_tdt_r218_seg --parser $RUNS/fi_tdt_r218_parser \
   --gold-conllu $UD/UD_Finnish-TDT/fi_tdt-ud-dev.conllu > $OUT/test_formats.log 2>&1 || fail test_formats
 tail -1 $OUT/test_formats.log
-python tests/test_package.py --models $BASE/packs/r218 --ud $UD > $OUT/test_package.log 2>&1 || fail test_package
-grep -E "^(FAIL|WARN)" $OUT/test_package.log; tail -1 $OUT/test_package.log
-
-echo "--- 6. all packs"
-python - <<'PY' || fail "all packs"
-import os, time, torch
-from udmono.api import Pipeline
-t = time.time()
-nlp = Pipeline(models=os.path.join(os.environ.get("BASE", "/scratch/project_2000539/filip/tnpp-reborn"), "packs/r218"))
-codes = sorted(nlp.available)
-nlp.load(*codes)
-print(f"ALL {len(codes)} packs loaded in {time.time() - t:.0f}s, GPU mem {torch.cuda.memory_allocated() / 2**30:.2f}GB")
-bad = [c for c in codes if not nlp("Test.", treebank=c).conllu.strip()]
-assert not bad, bad
-print("ALL smoke OK")
-PY
 
 [ $ok = 1 ] && echo "GATE PASS" || echo "GATE FAIL"

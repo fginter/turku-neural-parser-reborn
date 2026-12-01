@@ -68,8 +68,10 @@ bash tools/check_build.sh roihu/release218.txt r218    # MISSING lines + the --a
 
 - `python tests/test_mst.py` must pass.
 - `tests/run_tests.sh <UD_French-GSD dir>` (overfit to near 100%) must pass.
-- `roihu/gate.sbatch` must print `GATE PASS`. It covers the unit tests, overfit, byte-identical output against
-  the release build on 11 treebanks, packs, torture, input formats, the package test and loading all packs.
+- `roihu/gate.sbatch` must print `GATE PASS` (~25 min, before every merge). It covers the unit tests, overfit,
+  byte-identical output against the release build on 11 treebanks, packs, torture and input formats.
+- Before a model release or a pack-format change, `roihu/gate_release.sbatch` must print `RELEASE GATE PASS`
+  (~70 min): the gate above plus the package test and loading all packs.
 
 ## 4. Packs
 

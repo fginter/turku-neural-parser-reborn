@@ -48,7 +48,8 @@ Read DESIGN.md before changing architecture; the decisions there are settled unl
 - Queue limit is about 200 jobs, so don't throttle arrays needlessly.
 - Train: `roihu/release218.sbatch` (segmenter, parser, raw-text eval per treebank); `--chdir` is the code dir,
   logs in `logs/`, runs in `$BASE/runs/xlm-roberta-large/<code>_r218_{seg,parser,raw}/`.
-- Before merging a change to `udmono/` into main: `roihu/gate.sbatch` must print GATE PASS.
+- Before merging a change to `udmono/` into main: `roihu/gate.sbatch` must print GATE PASS (~25 min). Before a
+  model release or a pack-format change: `roihu/gate_release.sbatch` must print RELEASE GATE PASS (~70 min).
 - Never run training or heavy evaluation on a login node; use Slurm. Quick CPU tests are fine.
 
 ## Owner preferences
