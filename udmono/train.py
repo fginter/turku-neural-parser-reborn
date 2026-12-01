@@ -93,6 +93,9 @@ def main(argv=None):
     ap.add_argument("--sub-mask", type=float, default=0.15, help="train: replace input subwords with <mask> at this rate")
     ap.add_argument("--head-dropout", type=float, default=0.33, help="dropout of the arc/label MLPs")
     ap.add_argument("--label-smoothing", type=float, default=0.1, help="on arc and label losses")
+    ap.add_argument("--case-aug", type=float, default=0.1, help="train: rewrite a sentence's forms in ALL CAPS / Title "
+                    "Case / lowercase at this rate, gold annotation unchanged (udmono/caseaug.py); off for treebanks "
+                    "whose lemmas copy the form's casing")
     ap.add_argument("--overfit", type=int, default=0, help="debug: train and dev on first N train sentences")
     a = ap.parse_args(argv)
 
@@ -119,6 +122,15 @@ def main(argv=None):
     vocabs = Vocabs().build(train_sents)
     items = [featurize(s, aligner, vocabs) for s in train_sents]
     n_words = sum(len(it.word_tok) for it in items)
+    pick = items.__getitem__
+    if a.case_aug > 0:
+        from .caseaug import CaseAug, lemma_copies_case
+        copies, rate, cases = lemma_copies_case(train_sents)
+        if copies:
+            p(f"case-aug off: lemmas copy the form's casing ({100 * rate:.0f}% of {cases} sentence-initial words)")
+        else:
+            pick = CaseAug(train_sents, items, lambda s: featurize(s, aligner, vocabs), a.case_aug, a.seed, a.max_len)
+            p(f"case-aug p={a.case_aug} (initial-capital lemmas {100 * rate:.0f}% of {cases})")
     # sublinear in data size, clipped: tiny treebanks still get 2000 updates, the largest at most 20000 (a budget)
     max_steps = a.max_steps or int(min(max(25 * math.sqrt(n_words), 2000), 20000))
     eval_every = a.eval_every or max(250, min(1000, max_steps // 20))
@@ -162,7 +174,7 @@ def main(argv=None):
                 break
             model.train()
             with autocast(dev):
-                losses = model.loss([items[i] for i in idx], aligner)
+                losses = model.loss([pick(i) for i in idx], aligner)
             loss = sum(losses.values())  # equal weights: each task loss is already normalized per word
             # A non-finite loss or gradient skips the step instead of applying it: one bad batch must not poison the
             # weights (clipping a nan norm would scale every gradient by nan). Many in a row means a real bug: abort.
