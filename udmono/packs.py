@@ -25,8 +25,7 @@ import sys
 
 PACK_FORMAT = 1
 # Each package release pins one release tag (docs/PACKS.md, "Hub repository")
-# branch lemma-lower: its own Hub branch, which holds only the lemma-lower packs (no silent fallback to old packs)
-DEFAULT_MODELS = os.environ.get("UDMONO_MODELS", "TurkuNLP/udmono-models@lemma-lower")
+DEFAULT_MODELS = os.environ.get("UDMONO_MODELS", "TurkuNLP/udmono-models@ud2.18-v1")
 STAGES = ("parse", "seg")
 log = logging.getLogger("udmono")
 FILES = {"parse": ("parser.safetensors", "parser_config.json"), "seg": ("seg.safetensors", "seg_config.json")}
