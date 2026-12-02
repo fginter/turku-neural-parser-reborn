@@ -39,7 +39,7 @@ class Example:
 
 class CharDecoder(nn.Module):
     """BiGRU encoder over the source sequence, GRU decoder with attention and a three-way output mixture (generate /
-    copy / copy lowercased). Greedy decoding. Runs in fp32 (autocast off) whatever the model's precision.
+    copy / copy lowercased). Greedy decoding (beam() only for the lemma lexicon veto). Runs in fp32 (autocast off) whatever the model's precision.
 
     Ids: target characters are 0..V-1 (vocabs.chars; the first ids are PAD, UNK, BOS, EOS, SEP); source tags are
     V + tag id in the same source embedding. Characters outside the vocabulary get per-example extended ids V, V+1,
@@ -256,22 +256,86 @@ class CharDecoder(nn.Module):
                 y = nxt.masked_fill(nxt >= self.V, UNK)  # a copied OOV char is fed back as UNK (no embedding)
         # ids -> strings: stop at EOS/PAD, SEP -> SEP_CHAR, ext ids -> the source character, skip other specials
         ids = torch.stack(outs, 1).tolist()
-        res = []
-        itos = self.vocabs.chars.itos
-        for k, row in enumerate(ids):
-            s = []
-            for i in row:
-                if i in (EOS, PAD):
-                    break
-                if i == SEP:
-                    s.append(SEP_CHAR)
-                elif i >= self.V:
-                    s.append(inv[k].get(i, ""))
-                elif i > SEP:
-                    s.append(itos[i])
-            res.append("".join(s))
+        res = [self._ids_to_str(row, inv[k]) for k, row in enumerate(ids)]
         if self.lower_task is not None:
             cls = b["case_logits"].argmax(-1).tolist()
             res = [casing.restore(r, casing.CLASSES[k], e.src) if low else r
                    for r, k, e, low in zip(res, cls, exs, b["lower"])]
+        return res
+
+    def _ids_to_str(self, row, inv):
+        """Decoded ids -> string: stop at EOS/PAD, SEP -> SEP_CHAR, ext ids -> the source character."""
+        s, itos = [], self.vocabs.chars.itos
+        for i in row:
+            if i in (EOS, PAD):
+                break
+            if i == SEP:
+                s.append(SEP_CHAR)
+            elif i >= self.V:
+                s.append(inv.get(i, ""))
+            elif i > SEP:
+                s.append(itos[i])
+        return "".join(s)
+
+    @torch.no_grad()
+    def beam(self, exs, cond, k, max_extra=20, chunk=512):
+        """Beam search of width k -> per example [(string, summed log-prob)] best first, duplicates (after casing
+        restoration) dropped. Used only for the lemma lexicon veto (udmono/lexicon.py) on the few words whose greedy
+        lemma is unknown, so it favours simplicity over speed."""
+        out = []
+        for i in range(0, len(exs), chunk):
+            out.extend(self._beam(exs[i:i + chunk], cond, k, max_extra))
+        return out
+
+    def _beam(self, exs, cond, K, max_extra):
+        if not exs:
+            return []
+        dev = self.null_cond.device
+        b = self.tensorize(exs, dev)
+        inv = [{v: k for k, v in o.items()} for o in b["oovs"]]
+        with torch.autocast(device_type=dev.type, enabled=False):
+            h, mask, c, state = self._encode(b, cond)
+            n, Vx = h.size(0), self.V + b["n_oov"]
+
+            def rep(x):
+                return x.repeat_interleave(K, 0)
+            h, mask, c, state = rep(h), rep(mask), rep(c), rep(state)
+            bb = {"copy_ok": rep(b["copy_ok"]), "ext": rep(b["ext"]), "ext_low": rep(b["ext_low"]), "n_oov": b["n_oov"]}
+            ctx = torch.zeros(n * K, h.size(2), device=dev)
+            y = torch.full((n * K,), BOS, dtype=torch.long, device=dev)
+            scores = torch.full((n, K), float("-inf"), device=dev)
+            scores[:, 0] = 0  # one live hypothesis per example at the start
+            done = torch.zeros(n * K, dtype=torch.bool, device=dev)
+            hist = torch.zeros(n * K, 0, dtype=torch.long, device=dev)
+            base = (torch.arange(n, device=dev) * K).unsqueeze(1)
+            for _ in range(max(len(e.src) for e in exs) + max_extra):
+                P, state, ctx = self._step(y, state, ctx, h, mask, bb, c)
+                lp = torch.log(P + 1e-12)
+                lp[done] = float("-inf")  # a finished hypothesis only extends with PAD, at no cost
+                lp[done, PAD] = 0.0
+                top, idx = (scores.view(-1, 1) + lp).view(n, K * Vx).topk(K, -1)
+                rows = (base + idx // Vx).view(-1)
+                tok = (idx % Vx).view(-1)
+                state, ctx, done, hist = state[rows], ctx[rows], done[rows], hist[rows]
+                hist = torch.cat([hist, tok.unsqueeze(1)], 1)
+                done = done | (tok == EOS)
+                scores = top
+                if done.all():
+                    break
+                y = tok.masked_fill(tok >= self.V, UNK)
+        cls = b["case_logits"].argmax(-1).tolist() if self.lower_task is not None else None
+        hist, scores = hist.tolist(), scores.tolist()
+        res = []
+        for i in range(n):
+            seen, cands = set(), []
+            for j in range(K):
+                if scores[i][j] == float("-inf"):
+                    continue
+                s = self._ids_to_str(hist[i * K + j], inv[i])
+                if cls is not None and b["lower"][i]:
+                    s = casing.restore(s, casing.CLASSES[cls[i]], exs[i].src)
+                if s not in seen:
+                    seen.add(s)
+                    cands.append((s, scores[i][j]))
+            res.append(cands)
         return res
