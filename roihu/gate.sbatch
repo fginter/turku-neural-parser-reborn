@@ -10,7 +10,7 @@
 #SBATCH --output=/scratch/project_2000539/filip/tnpp-reborn/turku-neural-parser-reborn/logs/%x_%j.out
 # Regression gate (~25 min): run before merging any change to udmono/ into main. Prints GATE PASS only if all checks
 # pass. Before a model release or a pack-format change, run roihu/gate_release.sbatch instead (this + all packs).
-#  1) unit tests: tests/test_mst.py, tests/test_conllu.py, tests/test_caseaug.py, tests/test_casing.py, tests/test_chunks.py (streaming cuts), tests/test_sources.py,
+#  1) unit tests: tests/test_mst.py, tests/test_conllu.py, tests/test_caseaug.py, tests/test_casing.py, tests/test_lexicon.py, tests/test_chunks.py (streaming cuts), tests/test_sources.py,
 #     tests/test_segment.py (gold round trip)
 #  2) overfit: XLM-R-large on 50 fr_gsd train sentences (LAS >= 98, Words >= 99.5); tiny-encoder tests/run_tests.sh
 #  3) release regression: raw test text of 11 treebanks through the run-directory pipeline, byte-identical to the
@@ -37,6 +37,7 @@ python tests/test_chunks.py | tail -1; [ ${PIPESTATUS[0]} = 0 ] || fail test_chu
 python tests/test_sources.py || fail test_sources
 python tests/test_caseaug.py || fail test_caseaug
 python tests/test_casing.py || fail test_casing
+python tests/test_lexicon.py || fail test_lexicon
 python tests/test_segment.py $UD/UD_Finnish-TDT $UD/UD_Arabic-PADT $UD/UD_Chinese-GSD || fail test_segment
 
 echo "--- 2. overfit"
