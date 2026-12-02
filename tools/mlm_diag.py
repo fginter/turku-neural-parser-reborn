@@ -133,8 +133,9 @@ def main():
     print(f"aligned {len(pairs)} of {len(rows)} rows ({len(words)} dev words)")
     sel = []
     for (si, wi), r in pairs:
-        form, gold, upos, feats, unseen, rank, cands = r
-        c = [(x.rsplit(":", 1)[0], float(x.rsplit(":", 1)[1])) for x in cands.split(" ") if ":" in x][:5]
+        form, gold, upos, feats, unseen, rank = r[:6]
+        cands = r[6:] if len(r) > 7 else r[6].split(" ")  # new format: one candidate per column
+        c = [(x.rsplit(":", 1)[0], float(x.rsplit(":", 1)[1])) for x in cands if ":" in x][:5]
         c = [x for x in c if x[0] and c[0][1] - x[1] <= a.window]
         if len(c) < 2:
             continue

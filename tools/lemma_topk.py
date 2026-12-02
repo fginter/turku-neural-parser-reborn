@@ -227,7 +227,7 @@ def analyse(name, gold_sents, pred, cbw, train_forms, lexicon, K, full, out):
     with open(os.path.join(out, f"{name}.tsv"), "w") as f:
         for r in rows:
             print(r["form"], r["gold"], r["upos"], r["feats"], int(r["unseen"]), r["rank"],
-                  " ".join(f"{c[0]}:{c[1]:.3f}" for c in r["cands"]), sep="\t", file=f)
+                  *(f"{c[0]}:{c[1]:.3f}" for c in r["cands"]), sep="\t", file=f)  # one candidate per column
     return rows
 
 
@@ -269,6 +269,8 @@ def main():
     ap.add_argument("--dev", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--k", type=int, default=10)
+    ap.add_argument("--casings", default="orig,upper,lower", help="dev variants; orig gets the full analysis")
+    ap.add_argument("--no-probes", dest="probes", action="store_false", help="skip the Finnish probe sentences")
     a = ap.parse_args()
     print("args:", vars(a), flush=True)
     os.makedirs(a.out, exist_ok=True)
@@ -279,12 +281,17 @@ def main():
     lexicon = {head(w.cols[2]) for s in train for w in s.words}
     gold = read_conllu(a.dev)
     summary = {}
-    for name, full in (("orig", True), ("upper", False), ("lower", False)):
+    for name in a.casings.split(","):
+        full = name == "orig"
         sents = gold if name == "orig" else [recase(s, name) for s in gold]
         pred, cbw = run(model, aligner, sents, a.k)
         rows = analyse(name, gold, pred, cbw, train_forms, lexicon, a.k, full, a.out)
-        summary[name] = {f"recall@{k}": 100 * sum(0 < r["rank"] <= k for r in rows) / len(rows) for k in KS + (a.k,)}
+        summary[name] = {f"recall@{k}": 100 * sum(0 < r["rank"] <= k for r in rows) / max(len(rows), 1)
+                         for k in KS + (a.k,)}
         sys.stdout.flush()
+    json.dump(summary, open(os.path.join(a.out, "summary.json"), "w"), indent=1)
+    if not a.probes:
+        return
     print("\nprobes (form  rank-ordered candidates:score):")
     probes = ["Porot juoksivat tunturissa .", "POROT JUOKSIVAT TUNTURISSA .", "Poron omistaja tuli paikalle .",
               "Porojen omistajat kokoontuivat .", "Öitä kaikille .", "Teurasporot kuljetettiin pois ."]
