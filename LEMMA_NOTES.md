@@ -72,3 +72,44 @@ A separate track from the udmono system-demo paper; planned as an ARR linguistic
   - Logs: `logs/udmono_veto_sim_3636815_*.out`.
   - Next: aggregate. Report the best global setting, per-treebank dev choice with a minimum margin (default off), and
     the treebanks that get hurt.
+
+## Cross-treebank veto result (array 3636815, released r218 parsers, dev; 181 treebanks with lemmas)
+- **Whole-lemma check, global, t=3:** mean +0.26 points; 111 treebanks better by >0.05, 9 worse by >0.05
+  (tr_kenet, sdh_garrusi, ur_udtb, bor_bdt, tr_framenet, tr_boun, de_hdt, it_twittiro).
+- **Global t:**
+
+  | t | mean |
+  |---|---|
+  | 1 | +0.16 |
+  | 2 | +0.23 |
+  | 3 | +0.26 |
+  | 4 | +0.27 |
+
+  Hurt treebanks: 1 at t=1, 5 at t=2, 9 at t=3, 12 at t=4.
+- **All-pieces vs whole:** all-pieces helps where markers are genuine: fi_tdt +0.20, et_ewt +0.09, ko_* +0.08-0.09,
+  nl_* +0.05-0.06, qaf_arabizi +0.09, hu_szeged +0.04.
+- **Automatic marker detection is unreliable:**
+  - it picks up Arabic vowel marks;
+  - it picks up the lemma `_` (= no lemma);
+  - it picks up placeholders (@card@), regex junk (de_hdt), `$,` (no_bokmaal), and `-(се)` (bg_btb).
+- **Bugs to fix in tools/veto_sim.py:**
+  - never put the lemma `_` in the lexicon;
+  - exclude combining marks from marker detection.
+
+## DECIDED 2026-12-02: curated lemma-boundary markers (per-treebank metadata), checked by examples from train
+Check "every piece known" for these; whole-lemma check everywhere else. Dev still switches the veto on or off per
+treebank.
+
+| Treebank(s) | Marker(s) | Meaning | Example |
+|---|---|---|---|
+| fi_tdt | `#` | compound | hoito#työ |
+| et_edt | `_ = +` | compound / derivation / case-marked modifier | müügi_salong, liitu=nud, ema+de_päev |
+| et_ewt | `_ =` | compound / derivation | |
+| nl_alpino, nl_lassysmall | `_` | compound / particle | verkeer_ongeval, mee_delen |
+| ko_gsd, ko_kaist, ko_ksl | `+` | morpheme | 단체+는 |
+| hu_szeged | `+` | verbal prefix | meg+fogad |
+| sv_lines | `+` | particle verb | ställa+in |
+| la_ittb | `+` | fused compound | in+quantum |
+| qaf_arabizi, da_ddt | `_` | word joiner in multi-word lemmas | le_coeur, blandt_andet |
+
+Last-piece-only and first-piece-only checks: dropped. Graded ranking: rejected.
