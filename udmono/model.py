@@ -123,9 +123,11 @@ class UDModel(nn.Module):
         self.lab_U = nn.Parameter(torch.zeros(len(vocabs.deprel), l, l))
         self.lab_lin = nn.Linear(2 * l, len(vocabs.deprel))
         # one character decoder for two tasks (lemmas, MWT expansion), told apart by a task tag
-        self.dec = CharDecoder(vocabs, d)
         self.task_lemma = vocabs.tags.get(TASK_LEMMA)
         self.task_mwt = vocabs.tags.get(TASK_MWT)
+        # lemma_lower: case-invariant lemma decoding + casing head (decoder.py, casing.py); absent in older configs
+        self.dec = CharDecoder(vocabs, d, lower_task=self.task_lemma if cfg.get("lemma_lower") else None)
+        self.lexicon = None  # lemma lexicon veto (udmono/lexicon.py), set by the loaders when the model has one
 
     @property
     def device(self):
@@ -369,7 +371,13 @@ class UDModel(nn.Module):
                 tags = V.tag_ids(V.upos.itos[upos[b][i]], feats[b][i])
                 lexs.append(Example(self.task_lemma, tags, f, None, b * W + i))
         # put lemmas back in word order: guarded (long) forms are their own lemma, the rest come from the decoder
-        gen = iter(self.dec.generate(lexs, flat_wv))
+        gen = self.dec.generate(lexs, flat_wv)
+        lex = self.lexicon
+        if lex is not None:  # lexicon veto (udmono/lexicon.py): re-decode unknown greedy lemmas with a beam
+            unk = [j for j, g in enumerate(gen) if not lex.known(g)]
+            for j, cands in zip(unk, self.dec.beam([lexs[j] for j in unk], flat_wv, lex.k)):
+                gen[j] = lex.choose(cands) or gen[j]
+        gen = iter(gen)
         lemmas = iter([f if len(f) > MAX_DEC_CHARS else next(gen) for b in range(B) for f in word_forms[b]])
         # build Sentences: the input's tokens with predicted words; an empty lemma falls back to the form
         out = []

@@ -1,5 +1,5 @@
 """Raw text -> CoNLL-U for Universal Dependencies treebanks: one encoder, one adapter pack per treebank."""
-__version__ = "0.1.0"
+__version__ = "0.1.1.dev0+lemmalower"
 
 
 def __getattr__(name):  # lazy: `import udmono` does not import torch

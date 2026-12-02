@@ -4,7 +4,8 @@ The frozen recipe (DESIGN.md "Training recipe"): the defaults below are what eve
 exist for development, not tuning. Checkpoint selection is on dev only: every eval_every steps the EMA weights parse
 dev, the official scorer scores it, and the best mean of LAS, MLAS and BLEX is saved. --test is development-only:
 the release build never passes it, so test data is never seen during training or selection.
-Output in DIR: model.pt (trained weights only: LoRA + heads), config.json, vocabs.json, train.log, scores.json.
+Output in DIR: model.pt (trained weights only: LoRA + heads), config.json, vocabs.json, train.log, scores.json, and
+lemma_lexicon.json when the lemma lexicon veto helps on dev (udmono/lexicon.py).
 """
 import argparse
 import math
@@ -21,6 +22,7 @@ from . import conll18_ud_eval as ude
 from .conllu import read_conllu, write_conllu
 from .data import Aligner, Vocabs, batches, save_json, load_json, featurize
 from .model import UDModel
+from . import lexicon
 
 METRICS = ["Tokens", "Words", "UPOS", "XPOS", "UFeats", "AllTags", "Lemmas", "UAS", "LAS", "CLAS", "MLAS", "BLEX"]
 
@@ -66,6 +68,7 @@ def load_model(path, device):
     bad = [k for k in missing if not k.startswith("encoder.")]
     assert not bad and not unexpected, (bad, unexpected)
     model.to(device).eval()
+    model.lexicon = lexicon.load(path)
     aligner = Aligner(AutoTokenizer.from_pretrained(cfg["encoder"]), cfg.get("max_sub_per_token", 16))
     return model, aligner
 
@@ -96,6 +99,8 @@ def main(argv=None):
     ap.add_argument("--case-aug", type=float, default=0.1, help="train: rewrite a sentence's forms in ALL CAPS / Title "
                     "Case / lowercase at this rate, gold annotation unchanged (udmono/caseaug.py); off for treebanks "
                     "whose lemmas copy the form's casing")
+    ap.add_argument("--lemma-lower", type=int, default=1, help="case-invariant lemma decoder: lowercased form in, "
+                    "lowercased lemma out, casing restored by a casing head (udmono/casing.py); 0: the r218 decoder")
     ap.add_argument("--overfit", type=int, default=0, help="debug: train and dev on first N train sentences")
     a = ap.parse_args(argv)
 
@@ -135,7 +140,8 @@ def main(argv=None):
     max_steps = a.max_steps or int(min(max(25 * math.sqrt(n_words), 2000), 20000))
     eval_every = a.eval_every or max(250, min(1000, max_steps // 20))
     cfg = {"encoder": a.encoder, "lora_r": a.lora_r, "max_len": a.max_len, "max_sub_per_token": 16,
-           "sub_mask": a.sub_mask, "label_smoothing": a.label_smoothing, "head_dropout": a.head_dropout}
+           "sub_mask": a.sub_mask, "label_smoothing": a.label_smoothing, "head_dropout": a.head_dropout,
+           "lemma_lower": bool(a.lemma_lower)}
     p(f"train sents={len(items)} words={n_words} steps={max_steps} eval_every={eval_every} "
       f"upos={len(vocabs.upos)} xpos={len(vocabs.xpos)} deprel={len(vocabs.deprel)} feats={len(vocabs.feats)} "
       f"chars={len(vocabs.chars)} device={dev}")
@@ -231,6 +237,8 @@ def main(argv=None):
 
     p(f"done. best sel={best:.2f} at step {best_step}")
     model, aligner = load_model(a.out, dev)  # the selected checkpoint, reloaded exactly as a user would
+    lexicon.fit(model, aligner, a.train, dev_path, a.out, log=p)  # lemma lexicon veto: on only if it helps on dev
+    model.lexicon = lexicon.load(a.out)
     final = {}
     for split, path in [("dev", dev_path), ("test", a.test)]:
         if not path:

@@ -4,6 +4,7 @@ A pack (<root>/<code>/) holds only what is specific to the treebank:
   meta.json                       code, language, treebank, UD version, license, train size, dev scores
   parser.safetensors              parser LoRA weights + heads   (keys as in a training run's model.pt)
   parser_config.json, vocabs.json
+  lemma_lexicon.json              optional: training lemmas for the lemma lexicon veto (udmono/lexicon.py)
   seg.safetensors, seg_config.json  segmenter LoRA weights + head
 <root>/catalog.json lists the treebanks (by UD treebank code, e.g. fi_tdt). A root is a local directory, a Hugging
 Face Hub model repo or a URL (see "sources" below); remote packs are downloaded on first use and cached.
@@ -22,6 +23,9 @@ import logging
 import os
 import re
 import sys
+
+from . import lexicon
+from .lexicon import FILE as LEX_FILE
 
 PACK_FORMAT = 1
 # Each package release pins one release tag (docs/PACKS.md, "Hub repository")
@@ -59,7 +63,7 @@ def _save_json(obj, path):
 CACHE = os.environ.get("UDMONO_CACHE") or os.path.join(
     os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "udmono")
 PACK_FILES = ("meta.json", "parser.safetensors", "parser_config.json", "vocabs.json", "seg.safetensors",
-              "seg_config.json")
+              "seg_config.json", "lemma_lexicon.json")
 ENCODER_DIR = "encoder"  # optional copy of the base encoder inside a root (python -m udmono.packs add-encoder)
 
 
@@ -404,6 +408,8 @@ class Treebank:
             missing, unexpected = model.load_state_dict(heads, strict=False)
             bad = [k for k in missing if not k.startswith("encoder.")]
             assert not bad and not unexpected, (code, stage, bad[:3], unexpected[:3])
+            if stage == "parse":
+                model.lexicon = lexicon.load(path)
             self.models[stage] = (model.to(store.device).eval(), aligner, name)
 
     def stage(self, stage):
@@ -454,6 +460,8 @@ def export(parser_dir, seg_dir, ud_dir, ud_version, out_root):
                    os.path.join(out, cfile))
         if stage == "parse":
             _save_json(_load_json(os.path.join(src, "vocabs.json")), os.path.join(out, "vocabs.json"))
+            if os.path.exists(os.path.join(src, LEX_FILE)):  # optional: the lemma lexicon veto is on
+                _save_json(_load_json(os.path.join(src, LEX_FILE)), os.path.join(out, LEX_FILE))
         sc = os.path.join(src, "scores.json" if stage == "parse" else "seg_scores.json")
         if os.path.exists(sc):  # {"dev": {metric: F1}}; parser scores are on gold tokens, segmenter on raw dev text
             meta["dev_scores"]["parser" if stage == "parse" else "segmenter"] = _load_json(sc).get("dev", {})
