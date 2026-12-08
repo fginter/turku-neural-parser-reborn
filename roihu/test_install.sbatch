@@ -28,7 +28,8 @@ set -uo pipefail
 BASE=${BASE:-/scratch/project_2000539/filip/tnpp-reborn}
 REPO=$PWD
 UD=$BASE/data/ud-2.18/prep
-RUNS=$BASE/runs/xlm-roberta-large
+PACKS=${PACKS:-$BASE/packs/ud2.18-v2}  # the release being tested
+REF=${REF:-$BASE/runs/ud2.18-v2/fi_tdt_v2_raw/test.raw.conllu}  # its fi_tdt raw test output (roihu/build_v2.sbatch)
 T=$BASE/runs/install_test/$SLURM_JOB_ID
 mkdir -p $T
 module load python-pytorch
@@ -55,7 +56,7 @@ python -m venv $P && $P/bin/pip install -q -U pip && $P/bin/pip install -q "$WHL
 print('udmono', udmono.__version__, udmono.__file__)
 print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__)")
 $P/bin/pip list 2>/dev/null | wc -l | sed 's/^/installed packages: /'
-mkdir -p $T/root && ln -sfn $BASE/packs/r218/fi_tdt $BASE/packs/r218/en_ewt $T/root/
+mkdir -p $T/root && ln -sfn $PACKS/fi_tdt $PACKS/en_ewt $T/root/
 (cd $T && CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK $P/bin/udmono parse --models $T/root -t fi_tdt \
   --device cpu -v $UD/UD_Finnish-TDT/fi_tdt-ud-test.txt -o $T/fi_test.cpu.conllu \
   --gold $UD/UD_Finnish-TDT/fi_tdt-ud-test.conllu 2> $T/fi_test.cpu.log) || fail "cpu parse, clean venv"
@@ -78,10 +79,10 @@ echo "Tämä on testi. Toinen lause tulee tässä." | udmono parse --models $T/r
 udmono parse --models $T/root -t fi_tdt $UD/UD_Finnish-TDT/fi_tdt-ud-test.txt -o $T/fi_test.gpu.conllu -v \
   --gold $UD/UD_Finnish-TDT/fi_tdt-ud-test.conllu 2> $T/fi_test.gpu.log || fail "parse fi_tdt test"
 cat $T/fi_test.gpu.log | grep -E "^(TIME|RAW)"
-same $T/fi_test.gpu.conllu $RUNS/fi_tdt_r218_raw/test.raw.conllu "installed package == release build output (fi_tdt test)"
+same $T/fi_test.gpu.conllu $REF "installed package == release build output (fi_tdt test)"
 
 echo "--- 4. URL root, no Hub"
-mkdir -p $T/www/ud218 && ln -sfn $BASE/packs/r218/fi_tdt $BASE/packs/r218/en_ewt $T/www/ud218/
+mkdir -p $T/www/ud218 && ln -sfn $PACKS/fi_tdt $PACKS/en_ewt $T/www/ud218/
 python -m udmono.packs add-encoder $T/www/ud218 > /dev/null 2>&1 || fail add-encoder
 python -m udmono.packs catalog $T/www/ud218 --checksums || fail "catalog --checksums"
 python -m http.server --directory $T/www --bind 127.0.0.1 8765 > $T/http.log 2>&1 &
